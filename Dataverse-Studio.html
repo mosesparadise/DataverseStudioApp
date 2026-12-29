@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dataverse Studio | Plug-in Trace Explorer design</title>
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#fff,#10171f);--secondary:light-dark(#f4f7f9,#15202a);--ink:light-dark(#132c3c,#e5eef6);--text:light-dark(#304857,#c2d2df);--dim:light-dark(#506977,#9bb0c1);--accent:light-dark(#006c70,#62ded3);--pale:light-dark(#e0f3ef,#103b3c);--rule:light-dark(#d8e3e8,#2d3c48);--mono:"Cascadia Code",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--text);font:16px/1.6 'Segoe UI',system-ui,sans-serif}
+a{color:var(--accent);text-underline-offset:3px}
+nav a,header a{ text-decoration:none}
+a:hover{text-decoration:underline}
+.shell{display:grid;grid-template-columns:239px minmax(0,1fr);margin:auto;max-width:1530px}
+aside{position:sticky;top:0;align-self:start;padding:32px 14px 25px 18px;height:100vh;background:var(--secondary);border-right:1px solid var(--rule);overflow-y:auto}
+.brand{display:flex;gap:10px;align-items:center;margin:0 8px 32px;color:var(--ink);font-size:17px;font-weight:650;letter-spacing:-.45px}
+.brand svg{color:var(--accent)}
+.micro{font-size:11px;font-weight:650;letter-spacing:1.6px;text-transform:uppercase;color:var(--accent)}
+aside .micro{margin:24px 8px 9px;color:var(--dim)}
+nav a{display:flex;align-items:baseline;gap:10px;padding:9px 9px;border-radius:6px;color:var(--text);font-size:13px;line-height:1.4;margin-bottom:2px;font-weight:500}
+nav a:hover{background:var(--paper);text-decoration:none}
+nav a span{font:11px/1.5 var(--mono);color:var(--dim)}
+nav a[aria-current=true]{background:var(--pale);color:var(--accent);font-weight:650}
+nav a[aria-current=true] span{color:var(--accent)}
+nav a.small-link{color:var(--accent)}
+main{min-width:0;width:100%;max-width:1170px;margin-inline:auto;padding:0 clamp(24px,4vw,62px) 5em}
+header{padding:34px 0 24px}
+header .micro{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header .micro em{font:500 12px/1.4 var(--mono);color:var(--dim);letter-spacing:0;text-transform:none;border-left:1px solid var(--rule);padding-left:12px}
+h1{font-size:clamp(2.15rem,3.2vw,3.35rem);letter-spacing:-1.9px;line-height:1.13;color:var(--ink);font-weight:650;margin:10px 0 12px}
+header p{font-size:17px;max-width:74ch;margin:0}
+.jump{display:none}
+article{overflow-wrap:anywhere}
+article>section{padding-top:28px;margin-top:46px;border-top:1px solid var(--rule);scroll-margin-top:12px}
+article p,article li{max-width:92ch}
+article h2,article h3{font-weight:640;line-height:1.25;color:var(--ink);break-after:avoid}
+article h2{font-size:clamp(24px,2.5vw,33px);letter-spacing:-.85px;margin:0 0 19px}
+article h2 span{display:block;margin-bottom:10px;font:600 14px/1.4 var(--mono);letter-spacing:.3px;color:var(--accent)}
+article h3{margin:1.65em 0 .65em;font-size:21px;letter-spacing:-.45px}
+article strong{color:var(--ink);font-weight:650}
+article li{padding-left:4px;margin:8px 0}
+article ul,article ol{padding-inline-start:22px}
+article li::marker{color:var(--accent);font-weight:650}
+article .callout{max-width:none;background:var(--secondary);padding:16px 22px;margin:22px 0;border-left:3px solid var(--accent);font-size:15px}
+article .callout strong{color:var(--accent)}
+article table{font-size:14.5px;line-height:1.55;border-collapse:collapse;width:100%;margin:21px 0 25px}
+article tr{border-bottom:1px solid var(--rule);break-inside:avoid}
+article th,article td{padding:12px 14px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+article tr>:first-child{padding-left:12px;width:23%;color:var(--ink);font-weight:550}
+article th{color:var(--ink);background:var(--secondary);font-size:13px;font-weight:650}
+article th:first-child{border-top-left-radius:6px}
+article th:last-child{border-top-right-radius:6px}
+article table.two tr>:first-child{width:29%}
+article table.half tr>:first-child{width:50%}
+article table.multi{font-size:13.5px}
+article table.multi td:nth-child(2){width:23%}
+article table.multi td:nth-child(4){width:16%}
+article code{font: .9em/1.5 var(--mono);color:var(--ink);background:var(--secondary);padding:1px 4px;border-radius:3px;white-space:normal;overflow-wrap:anywhere}
+article pre{background:light-dark(#102b3d,#1d2d38);color:light-dark(#ebf4fa,#ecf6f9);padding:18px 20px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px;font-size:14px}
+article pre code{background:none;color:inherit;white-space:inherit;font-size:13px;padding:0}
+article pre code.language-http{word-break:break-all}
+.flow{display:grid;grid-template-columns:1fr 1.36fr 1fr;gap:30px;margin:24px 0 30px;align-items:center;break-inside:avoid}
+.flow>div{background:var(--secondary);border:1px solid var(--rule);padding:17px;border-radius:8px;font-size:13px;position:relative}
+.flow b{display:block;font-size:16px;color:var(--ink);letter-spacing:-.25px;margin:4px 0 6px}
+.flow>div:nth-child(2){background:var(--pale);border-color:var(--pale)}
+.flow>div:not(:last-child)::after{content:"→";font-size:23px;line-height:1;position:absolute;right:-27px;top:calc(50% - 13px);color:var(--accent)}
+.flow hr{border:0;border-top:1px solid var(--rule);margin:12px 0}
+footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-top:55px;padding-top:16px;color:var(--dim);font-size:14px;border-top:1px solid var(--rule)}
+@media(max-width:1100px){
+.shell{display:block}
+aside{position:static;display:flex;align-items:center;justify-content:space-between;height:auto;padding:12px 20px;overflow:visible;border:0;border-bottom:1px solid var(--rule)}
+.brand{margin:0}
+aside nav{display:none}
+.jump{display:block;width:42%;border-radius:5px;padding:6px;font:13px 'Segoe UI',system-ui;border:1px solid var(--rule);color:var(--ink);background:var(--paper)}
+header{padding:24px 0}
+}
+@media(max-width:720px){
+main{padding-inline:16px}
+body{font-size:15px}
+aside{padding:12px 15px}
+.brand{font-size:15px;gap:5px}
+header p{font-size:16px}
+article table,article tbody,article tr,article td{display:block;width:100%!important}
+article table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+article td{padding:4px 0!important;text-align:left!important}
+article td:before{content:attr(data-heading);display:block;font-size:11px;letter-spacing:.5px;color:var(--dim);font-weight:600;text-transform:uppercase}
+article tr{padding:11px 0}
+article tr td:first-child{font-size:16px;font-weight:650}
+.flow{grid-template-columns:1fr}
+.flow>div:not(:last-child)::after{content:"↓";right:50%;top:auto;bottom:-27px}
+article pre{padding:14px}
+}
+@media print{
+:root{color-scheme:light}
+body{font-size:10.5pt}
+aside,header em,.jump,footer,.dv-scenario,[data-find],[data-next]{display:none!important}
+.shell,main{display:block;max-width:none;padding:0}
+header{padding:5px 0 18px}
+header p{font-size:11pt}
+h1{font-size:25pt}
+#dv-traces{break-inside:avoid}
+article h2{font-size:19pt}article h3{font-size:14pt}
+article table,article table.multi,article .callout{font-size:9pt}
+article pre code{font-size:8.5pt}
+article section{break-before:page}
+article th,article td{padding:6px 8px}
+article pre{color:var(--ink);background:var(--secondary)}
+}
+</style></head>
+<body id="start">
+<div class="shell">
+<aside><div class="brand"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 7v9a3 3 0 0 0 3 3h8M5 8q0 3 4 3h7"/><circle cx="5" cy="5" r="2.5"/><circle cx="18.5" cy="11" r="2.5"/><circle cx="18.5" cy="19" r="2.5"/></svg> Dataverse Studio</div>
+<nav aria-label="Design sections"><div class="micro">Product design</div>
+<a href="#start" aria-current="true"><span>00</span>Interactive example</a>
+<a href="#section-01"><span>01</span>The investigation</a>
+<a href="#section-02"><span>02</span>Screens and actions</a>
+<a href="#section-03"><span>03</span>Trace data</a>
+<a href="#section-04"><span>04</span>Correlation engine</a>
+<a href="#section-05"><span>05</span>Architecture</a>
+<a href="#section-06"><span>06</span>Dataverse queries</a>
+<a href="#section-07"><span>07</span>API contracts</a>
+<a href="#section-08"><span>08</span>Security and sharing</a>
+<a href="#section-09"><span>09</span>Reporting and telemetry</a>
+<a href="#section-10"><span>10</span>Delivery and testing</a>
+<div class="micro">Project files</div>
+<a class="small-link" href="docs/Review.html">Requirements and design ↗</a>
+<a class="small-link" href="examples/Studio-Environment-Preview.html">Approved UI baseline ↗</a>
+<a class="small-link" href="README.md">Markdown source ↗</a>
+<a class="small-link" href="examples/trace-cases.json">Test cases ↗</a>
+</nav>
+<select class="jump" aria-label="Jump to section"><option value="start">Interactive example</option><option value="section-01">01 The investigation</option>
+<option value="section-02">02 Screens and actions</option>
+<option value="section-03">03 Trace data</option>
+<option value="section-04">04 Correlation engine</option>
+<option value="section-05">05 Architecture</option>
+<option value="section-06">06 Dataverse queries</option>
+<option value="section-07">07 API contracts</option>
+<option value="section-08">08 Security and sharing</option>
+<option value="section-09">09 Reporting and telemetry</option>
+<option value="section-10">10 Delivery and testing</option></select>
+</aside>
+<main>
+<header><div class="micro">Product &amp; implementation design <em>Proposal 1.0</em></div><h1>Plug-in Trace Explorer</h1>
+<p>This companion walkthrough uses synthetic data to explain trace correlation. <a href="examples/Studio-Environment-Preview.html">Open the approved Studio interface</a> to explore Environments and Trace Explorer.</p>
+</header>
+<div id="dv-traces" aria-label="Dataverse Studio trace viewer">
+<style>
+#dv-traces{--paper:light-dark(#fff,#171d23);--fg:light-dark(#142838,#eff5fd);--sub:light-dark(#52677b,#b1c3d1);--line:light-dark(#dce4e9,#354452);--wash:light-dark(#f5f8fa,#1e2831);--main:light-dark(#006b70,#63ded9);--hot:light-dark(#ac3347,#ff9fae);--redbar:light-dark(#cd5669,#fc8097);--tealbar:light-dark(#008e91,#4bd2c6);--picked:light-dark(#e2f4f2,#123c3f);--hotbg:light-dark(#fff2f3,#3f232c);--on:light-dark(#ffffff,#06252e);--warn:light-dark(#87570a,#fcce80);--step:13px;--pad:13px;--mono:ui-monospace,"Cascadia Code",Consolas,monospace;--nav:light-dark(#102b3d,#0d151e);container:trace/inline-size;background:var(--paper);color:var(--fg);border:1px solid var(--line);border-radius:12px;overflow:clip;font:14px/1.45 "Segoe UI",system-ui,sans-serif;letter-spacing:0;text-align:left;font-variant-numeric:tabular-nums}
+#dv-traces *{box-sizing:border-box}
+#dv-traces [hidden]{display:none!important}
+#dv-traces :is(h2,h3,p,pre){margin:0;font:inherit;color:inherit;letter-spacing:inherit}
+#dv-traces :is(button,input,select){font:inherit;letter-spacing:inherit;line-height:1.35;border:1px solid var(--line);border-radius:6px;color:var(--fg);background:var(--paper);padding:7px 10px;max-width:100%;margin:0}
+#dv-traces button,#dv-traces select{cursor:var(--cursor-interaction,default);font-weight:550;font-size:13px}
+#dv-traces :is(button,select):hover{background:var(--wash);color:var(--main)}
+#dv-traces button:active{transform:translateY(1px)}
+#dv-traces .dv-top{display:flex;align-items:center;gap:12px;background:var(--nav);color:light-dark(#fff,#f2f7ff);padding:13px 18px;flex-wrap:wrap}
+#dv-traces .dv-top strong{display:flex;align-items:center;gap:9px;font-size:15px;letter-spacing:-.3px}
+#dv-traces .dv-top .dv-ctx{font-size:12px;color:light-dark(#c9e0ec,#bbd6e7);margin-left:auto}
+#dv-traces .dv-top .dv-module{font-size:13px;border-left:1px solid light-dark(#456172,#496171);padding-left:12px}
+#dv-traces .dv-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:17px 18px 12px}
+#dv-traces .dv-link{padding:2px 0;background:none;border:0;color:var(--main);font-size:13px;text-align:left}
+#dv-traces .dv-link:hover{text-decoration:underline}
+#dv-traces .dv-scenario{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+#dv-traces h2{font-size:19px;font-weight:650;letter-spacing:-.4px}
+#dv-traces .dv-id{padding:0 18px 16px;font-size:12px;color:var(--sub);overflow-wrap:anywhere}
+#dv-traces .dv-id span{font:12px var(--mono);letter-spacing:.01em;margin-left:5px;color:var(--fg);user-select:all}
+#dv-traces .dv-statline{display:flex;flex-wrap:wrap;gap:9px 24px;background:var(--wash);border-block:1px solid var(--line);padding:11px 18px;font-size:12px;color:var(--sub);align-items:baseline}
+#dv-traces .dv-statline b{font-size:16px;color:var(--fg);font-weight:600;margin-right:3px}
+#dv-traces .dv-alert,#dv-traces .dv-alert b{color:var(--hot)}
+#dv-traces .dv-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:13px 16px}
+#dv-traces .dv-tabs{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+#dv-traces .dv-tabs button{border-color:transparent;font-weight:500;color:var(--sub);background:transparent;padding:6px 10px}
+#dv-traces .dv-tabs button[aria-pressed=true]{color:var(--main);background:var(--picked);font-weight:650}
+#dv-traces .dv-tabs button:hover{background:var(--wash)}
+#dv-traces .dv-next{color:var(--hot);font-weight:550}
+#dv-traces .dv-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(268px,31%);border-top:1px solid var(--line)}
+#dv-traces .dv-list{min-width:0}
+#dv-traces .dv-exec,#dv-traces .dv-axis{display:grid;align-items:center;grid-template-columns:minmax(235px,48%) minmax(0,1fr) 58px;width:100%;gap:12px;border:0;border-radius:0;border-bottom:1px solid var(--line);text-align:left;padding:var(--pad) 15px;position:relative;overflow-wrap:anywhere}
+#dv-traces .dv-axis{background:var(--wash);font-size:11px;color:var(--sub);padding-block:8px;font-weight:600}
+#dv-traces .dv-axis .dv-ticks{display:flex;justify-content:space-between;gap:3px;font:11px var(--mono)}
+#dv-traces .dv-exec[aria-pressed=true]{background:var(--picked);box-shadow:inset 3px 0 var(--main);color:var(--fg)}
+#dv-traces .dv-name{display:block;font-weight:600;line-height:1.5;font-size:14px}
+#dv-traces .dv-sub{display:block;color:var(--sub);font-weight:400;font-size:12px;line-height:1.5}
+#dv-traces .dv-label{display:flex;align-items:flex-start;gap:8px;min-width:0;padding-left:calc(var(--level,0) * var(--step))}
+#dv-traces .dv-depth{font:600 11px/19px var(--mono);padding-inline:4px;border:1px solid var(--line);background:var(--wash);color:var(--sub);flex:none;border-radius:4px}
+#dv-traces .dv-dot{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;font:bold 11px/1 system-ui;background:var(--hot);color:var(--on);vertical-align:1px;margin-left:4px}
+#dv-traces .dv-length{font:12px var(--mono);text-align:right}
+#dv-traces .dv-track{position:relative;display:block;width:100%;height:29px;background:linear-gradient(90deg,var(--line) 1px,transparent 1px) left center/25% 100%,linear-gradient(var(--line),var(--line)) center center/100% 1px no-repeat}
+#dv-traces .dv-bar{position:absolute;top:9px;display:block;height:11px;border-radius:3px;background:var(--tealbar);min-width:2px}
+#dv-traces .dv-bar[data-error=true]{background:var(--redbar)}
+#dv-traces .dv-group{padding:8px 16px;color:var(--sub);background:var(--wash);font-size:12px;font-weight:600;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#dv-traces .dv-exec.dv-plain,#dv-traces .dv-axis.dv-plain{grid-template-columns:minmax(0,1fr) 26% 60px}
+#dv-traces .dv-kind{font-size:12px;color:var(--sub)}
+#dv-traces .dv-help{display:flex;gap:5px 18px;flex-wrap:wrap;padding:13px 16px;color:var(--sub);font-size:12px}
+#dv-traces .dv-details{border-left:1px solid var(--line);padding:14px 16px 18px;min-width:0;overflow-wrap:anywhere}
+#dv-traces .dv-eyebrow{font-size:10.5px;letter-spacing:1px;text-transform:uppercase;font-weight:650;color:var(--sub);margin-bottom:5px}
+#dv-traces h3{font-size:17px;font-weight:650;letter-spacing:-.3px}
+#dv-traces .dv-metadata{font-size:12px;color:var(--sub);margin:4px 0 12px}
+#dv-traces .dv-details .dv-tabs{margin-bottom:12px;gap:2px}
+#dv-traces .dv-details .dv-tabs button{font-size:12px;padding:6px 8px}
+#dv-traces .dv-details .dv-msg{font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--wash);border:0;padding:10px;border-radius:6px}
+#dv-traces .dv-details .dv-error{background:var(--hotbg);color:var(--hot)}
+#dv-traces .dv-details .dv-msg b{font-weight:600}
+#dv-traces .dv-evidence{margin-top:16px;border-top:1px solid var(--line);padding-top:12px;font-size:12px;color:var(--sub)}
+#dv-traces .dv-evidence strong{display:block;font-size:13px;color:var(--fg);font-weight:600;margin-bottom:3px}
+#dv-traces .dv-evidence .dv-link{display:block;margin-top:4px}
+#dv-traces .dv-evidence .dv-warn{color:var(--warn)}
+#dv-traces .dv-pair{margin:8px 0;font:12px/1.4 var(--mono);user-select:all}
+#dv-traces .dv-pair span{display:block;font:500 12px/1.6 "Segoe UI",system-ui;color:var(--sub)}
+#dv-traces .dv-search{display:flex;gap:12px;align-items:center;padding:2px 18px 19px;flex-wrap:wrap}
+#dv-traces .dv-search input{flex:1 1 235px;min-width:0;background:var(--wash);font-size:14px;padding:9px}
+#dv-traces .dv-search label{display:flex;align-items:center;gap:7px;font-size:13px}
+#dv-traces .dv-search input[type=checkbox]{flex:none;accent-color:var(--main)}
+#dv-traces .dv-hit{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 18px;border:0;border-bottom:1px solid var(--line);border-radius:0;overflow-wrap:anywhere}
+#dv-traces .dv-hit span{display:block}
+#dv-traces .dv-hit .dv-open{font-weight:550;color:var(--main);flex:none}
+@container trace (max-width:850px){#dv-traces .dv-grid{grid-template-columns:100%}#dv-traces .dv-details{border-left:0;border-top:1px solid var(--line)}#dv-traces .dv-bottom{display:grid;grid-template-columns:1fr 1fr;gap:15px}#dv-traces .dv-evidence{margin:0;border:0;padding:0}}
+@container trace (max-width:560px){#dv-traces .dv-exec,#dv-traces .dv-axis{grid-template-columns:minmax(0,1fr) 60px;padding-inline:12px;gap:5px 12px}#dv-traces .dv-exec.dv-plain,#dv-traces .dv-axis.dv-plain{grid-template-columns:minmax(0,1fr) 60px}#dv-traces :is(.dv-track,.dv-ticks,.dv-kind){grid-column:1/-1;grid-row:2}#dv-traces .dv-track{height:16px}#dv-traces .dv-bar{top:4px;height:8px}#dv-traces .dv-heading,#dv-traces .dv-top,#dv-traces .dv-actions,#dv-traces .dv-statline{padding-inline:12px}#dv-traces .dv-id{padding-inline:12px}#dv-traces .dv-bottom{display:block}#dv-traces .dv-evidence{margin-top:16px}#dv-traces .dv-top .dv-ctx{margin-left:0}#dv-traces .dv-statline{gap:4px 14px}#dv-traces .dv-hit .dv-open{display:none}#dv-traces .dv-top{gap:5px 10px}#dv-traces .dv-top .dv-module{border:0;padding:0}}
+@media(pointer:coarse){#dv-traces :is(button,select,.dv-search label){min-height:44px}#dv-traces :is(.dv-search input,select){font-size:16px}}
+</style>
+<div class="dv-top">
+<strong><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="color:light-dark(#66e4cf,#72dfd1)" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 7v9a3 3 0 0 0 3 3h8M5 8q0 3 4 3h7"/><circle cx="5" cy="5" r="2.5"/><circle cx="18.5" cy="11" r="2.5"/><circle cx="18.5" cy="19" r="2.5"/></svg>Dataverse Studio</strong><span class="dv-module">Plug-in traces</span><span class="dv-ctx">Sales sandbox · Synthetic data</span>
+</div>
+<div class="dv-heading"><div><button class="dv-link" data-find>← All traces</button><h2 data-view-title>Correlation details</h2></div><label class="dv-scenario">Example <select aria-label="Example investigation" data-case></select></label></div>
+<div data-browse hidden>
+<div class="dv-search"><input type="search" data-query placeholder="Plug-in, operation, ID or exception text" aria-label="Find a trace in the examples"><label><input type="checkbox" data-fail>Exceptions only</label></div>
+<div data-matches aria-live="polite"></div>
+</div>
+<div data-work>
+<div class="dv-id">Correlation ID<span data-guid></span></div>
+<div class="dv-statline" data-facts></div>
+<div class="dv-actions"><div class="dv-tabs" role="group" aria-label="Group executions" data-views><button data-view="timeline">Waterfall</button><button data-view="requests">Requests</button><button data-view="depth">Depth</button></div><button class="dv-next" data-next>Next exception ↓</button></div>
+<div class="dv-grid">
+<div class="dv-list"><div data-list></div><div class="dv-help"><span>! &nbsp; Exception recorded</span><span>D &nbsp; Execution depth</span><span>R &nbsp; Request</span></div></div>
+<div class="dv-details" aria-live="polite"><div data-info></div><div class="dv-tabs" role="group" aria-label="Execution detail"><button data-tab="error">Exception</button><button data-tab="trace">Trace</button><button data-tab="fields">Fields</button></div><div class="dv-bottom"><div data-tabbody></div><div class="dv-evidence" data-link></div></div></div>
+</div>
+</div>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('dv-traces'), q=s=>root.querySelector(s), qa=s=>[...root.querySelectorAll(s)];
+const cases=[{"id":"fault","title":"Order pricing failure","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"5c17be32-ec17-4747-93c2-5b98feac1384","anchor":"C","rows":[{"alias":"V","plugintracelogid":"8a377971-39a1-4f91-a813-999c7123ffd1","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"5c17be32-ec17-4747-93c2-5b98feac1384","requestid":"260b1dd8-7277-4955-9708-8227dab8bfd1","pluginstepid":"9a813353-485a-4cd4-911a-df662178d241","typename":"ValidateOrder","messagename":"Update","primaryentity":"salesorder","mode":0,"operationtype":1,"depth":1,"performanceexecutionstarttime":"2026-05-12T09:42:00.000Z","performanceexecutionduration":12,"createdon":"2026-05-12T09:42:00.014Z","messageblock":"Checking order status.\u000AOrder is editable.","exceptiondetails":null},{"alias":"A","plugintracelogid":"7880ac92-39a1-4f91-a813-999c7123ffd2","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"5c17be32-ec17-4747-93c2-5b98feac1384","requestid":"260b1dd8-7277-4955-9708-8227dab8bfd1","pluginstepid":"392f35d8-485a-4cd4-911a-df662178d242","typename":"RepriceOrder","messagename":"Update","primaryentity":"salesorder","mode":0,"operationtype":1,"depth":1,"performanceexecutionstarttime":"2026-05-12T09:42:00.020Z","performanceexecutionduration":250,"createdon":"2026-05-12T09:42:00.272Z","messageblock":"Repricing order.\u000AUpdating line 1.\u000ALine update failed.","exceptiondetails":"FaultException: Repricing failed during line update.\u000A   at RepriceOrder.Execute()"},{"alias":"B","plugintracelogid":"64a198ea-39a1-4f91-a813-999c7123ffd3","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"5c17be32-ec17-4747-93c2-5b98feac1384","requestid":"ad5566e4-7277-4955-9708-8227dab8bfd2","pluginstepid":"ea6dcbb4-485a-4cd4-911a-df662178d243","typename":"CalculateLine","messagename":"Update","primaryentity":"salesorderdetail","mode":0,"operationtype":1,"depth":2,"performanceexecutionstarttime":"2026-05-12T09:42:00.045Z","performanceexecutionduration":170,"createdon":"2026-05-12T09:42:00.217Z","messageblock":"Calculating unit price.\u000ARequesting matching price list items.\u000APrice lookup failed.","exceptiondetails":"FaultException: Line calculation failed during price lookup.\u000A   at CalculateLine.Execute()"},{"alias":"C","plugintracelogid":"6b8921e3-39a1-4f91-a813-999c7123ffd4","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"5c17be32-ec17-4747-93c2-5b98feac1384","requestid":"102ba508-7277-4955-9708-8227dab8bfd3","pluginstepid":"a373d343-485a-4cd4-911a-df662178d244","typename":"ResolveRate","messagename":"RetrieveMultiple","primaryentity":"productpricelevel","mode":0,"operationtype":1,"depth":3,"performanceexecutionstarttime":"2026-05-12T09:42:00.090Z","performanceexecutionduration":60,"createdon":"2026-05-12T09:42:00.152Z","messageblock":"Applying currency filter.\u000AActive matches = 0.\u000AStopping price resolution.","exceptiondetails":"InvalidPluginExecutionException: No active price for the order currency.\u000A   at ResolveRate.Execute()"}]},{"id":"overlap","title":"Overlapping executions","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"cf243213-c69c-4b9a-ac78-d1547b57b713","anchor":"C","rows":[{"alias":"V","plugintracelogid":"257de7f1-39a1-4f91-a813-999c7123ffe1","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"cf243213-c69c-4b9a-ac78-d1547b57b713","requestid":"cb22488e-7277-4955-9708-8227dab8bfe1","pluginstepid":"9a813353-485a-4cd4-911a-df662178d241","typename":"ValidateOrder","messagename":"Update","primaryentity":"salesorder","mode":0,"operationtype":1,"depth":1,"performanceexecutionstarttime":"2026-05-12T09:43:00.000Z","performanceexecutionduration":12,"createdon":"2026-05-12T09:43:00.014Z","messageblock":"Checking order status.\u000AOrder is editable.","exceptiondetails":null},{"alias":"A","plugintracelogid":"13883ab2-39a1-4f91-a813-999c7123ffe2","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"cf243213-c69c-4b9a-ac78-d1547b57b713","requestid":"cb22488e-7277-4955-9708-8227dab8bfe1","pluginstepid":"392f35d8-485a-4cd4-911a-df662178d242","typename":"RepriceOrder","messagename":"Update","primaryentity":"salesorder","mode":0,"operationtype":1,"depth":1,"performanceexecutionstarttime":"2026-05-12T09:43:00.020Z","performanceexecutionduration":250,"createdon":"2026-05-12T09:43:00.272Z","messageblock":"Repricing order.\u000AUpdating line 1.\u000ALine update failed.","exceptiondetails":"FaultException: Repricing failed during line update.\u000A   at RepriceOrder.Execute()"},{"alias":"B","plugintracelogid":"8ee207bf-39a1-4f91-a813-999c7123ffe3","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"cf243213-c69c-4b9a-ac78-d1547b57b713","requestid":"88155947-7277-4955-9708-8227dab8bfe2","pluginstepid":"ea6dcbb4-485a-4cd4-911a-df662178d243","typename":"CalculateLine","messagename":"Update","primaryentity":"salesorderdetail","mode":0,"operationtype":1,"depth":2,"performanceexecutionstarttime":"2026-05-12T09:43:00.045Z","performanceexecutionduration":170,"createdon":"2026-05-12T09:43:00.217Z","messageblock":"Calculating unit price.\u000ARequesting matching price list items.\u000APrice lookup failed.","exceptiondetails":"FaultException: Line calculation failed during price lookup.\u000A   at CalculateLine.Execute()"},{"alias":"X","plugintracelogid":"9ce526b7-39a1-4f91-a813-999c7123ffe5","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"cf243213-c69c-4b9a-ac78-d1547b57b713","requestid":"bd0edd50-7277-4955-9708-8227dab8bfe4","pluginstepid":"08b3a8b8-485a-4cd4-911a-df662178d245","typename":"CheckDiscount","messagename":"Update","primaryentity":"salesorderdetail","mode":0,"operationtype":1,"depth":2,"performanceexecutionstarttime":"2026-05-12T09:43:00.065Z","performanceexecutionduration":135,"createdon":"2026-05-12T09:43:00.202Z","messageblock":"Checking discount eligibility.\u000ANo discount applies.","exceptiondetails":null},{"alias":"C","plugintracelogid":"fc27cfaf-39a1-4f91-a813-999c7123ffe4","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"cf243213-c69c-4b9a-ac78-d1547b57b713","requestid":"dea08a60-7277-4955-9708-8227dab8bfe3","pluginstepid":"a373d343-485a-4cd4-911a-df662178d244","typename":"ResolveRate","messagename":"RetrieveMultiple","primaryentity":"productpricelevel","mode":0,"operationtype":1,"depth":3,"performanceexecutionstarttime":"2026-05-12T09:43:00.090Z","performanceexecutionduration":60,"createdon":"2026-05-12T09:43:00.152Z","messageblock":"Applying currency filter.\u000AActive matches = 0.\u000AStopping price resolution.","exceptiondetails":"InvalidPluginExecutionException: No active price for the order currency.\u000A   at ResolveRate.Execute()"}]},{"id":"async","title":"Account onboarding","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"4bca00fd-554e-45f4-9c0c-97ce99921728","anchor":"E","rows":[{"alias":"A","plugintracelogid":"32ede17b-39a1-4f91-a813-999c7123ffa1","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"4bca00fd-554e-45f4-9c0c-97ce99921728","requestid":"22cc229a-7277-4955-9708-8227dab8bfa1","pluginstepid":"7ff3d3eb-485a-4cd4-911a-df662178d246","typename":"OnboardAccount","messagename":"Create","primaryentity":"account","mode":0,"operationtype":1,"depth":1,"performanceexecutionstarttime":"2026-05-12T09:44:00.000Z","performanceexecutionduration":220,"createdon":"2026-05-12T09:44:00.222Z","messageblock":"Creating primary contact.\u000APrimary contact created.","exceptiondetails":null},{"alias":"B","plugintracelogid":"943af307-39a1-4f91-a813-999c7123ffa2","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"4bca00fd-554e-45f4-9c0c-97ce99921728","requestid":"2578d2ce-7277-4955-9708-8227dab8bfa2","pluginstepid":"f53b2f72-485a-4cd4-911a-df662178d247","typename":"CreateWelcomeTask","messagename":"Create","primaryentity":"contact","mode":0,"operationtype":1,"depth":2,"performanceexecutionstarttime":"2026-05-12T09:44:00.020Z","performanceexecutionduration":130,"createdon":"2026-05-12T09:44:00.152Z","messageblock":"Creating follow-up task.\u000ATask created.","exceptiondetails":null},{"alias":"C","plugintracelogid":"b1406941-39a1-4f91-a813-999c7123ffa3","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"4bca00fd-554e-45f4-9c0c-97ce99921728","requestid":"25bec758-7277-4955-9708-8227dab8bfa3","pluginstepid":"1dfe2c65-485a-4cd4-911a-df662178d248","typename":"AssignOwner","messagename":"Create","primaryentity":"task","mode":0,"operationtype":1,"depth":3,"performanceexecutionstarttime":"2026-05-12T09:44:00.045Z","performanceexecutionduration":60,"createdon":"2026-05-12T09:44:00.107Z","messageblock":"Assigning task to account team.\u000AOwner assigned.","exceptiondetails":null},{"alias":"D","plugintracelogid":"33239f72-39a1-4f91-a813-999c7123ffa4","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"4bca00fd-554e-45f4-9c0c-97ce99921728","requestid":"22cc229a-7277-4955-9708-8227dab8bfa1","pluginstepid":"d77a2754-485a-4cd4-911a-df662178d249","typename":"AuditAccount","messagename":"Create","primaryentity":"account","mode":0,"operationtype":1,"depth":1,"performanceexecutionstarttime":"2026-05-12T09:44:00.230Z","performanceexecutionduration":20,"createdon":"2026-05-12T09:44:00.252Z","messageblock":"Account creation recorded.","exceptiondetails":null},{"alias":"E","plugintracelogid":"8121344b-39a1-4f91-a813-999c7123ffa5","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"4bca00fd-554e-45f4-9c0c-97ce99921728","requestid":"7662355e-7277-4955-9708-8227dab8bfa4","pluginstepid":"fd17e29d-485a-4cd4-911a-df662178d250","typename":"SendWelcome","messagename":"Create","primaryentity":"account","mode":1,"operationtype":1,"depth":1,"performanceexecutionstarttime":"2026-05-12T09:44:30.000Z","performanceexecutionduration":80,"createdon":"2026-05-12T09:44:30.082Z","messageblock":"Sending welcome notification.\u000AGateway timed out.","exceptiondetails":"TimeoutException: Notification gateway did not respond.\u000A   at SendWelcome.Execute()"}]},{"id":"sparse","title":"Missing callers","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"8fce2987-c78b-4f6b-b6ad-b859ced29573","anchor":"C","rows":[{"alias":"C","plugintracelogid":"a4d74ae3-39a1-4f91-a813-999c7123ffb4","organizationid":"71b76a1a-0182-48d1-aa54-6601126adf16","correlationid":"8fce2987-c78b-4f6b-b6ad-b859ced29573","requestid":"5da00393-7277-4955-9708-8227dab8bfb3","pluginstepid":"a373d343-485a-4cd4-911a-df662178d244","typename":"ResolveRate","messagename":"RetrieveMultiple","primaryentity":"productpricelevel","mode":0,"operationtype":1,"depth":3,"performanceexecutionstarttime":null,"performanceexecutionduration":60,"createdon":"2026-05-12T09:45:00.152Z","messageblock":null,"exceptiondetails":"InvalidPluginExecutionException: No active price for the order currency.\u000A   at ResolveRate.Execute()"}]}];
+const legalViews=['timeline','requests','depth'], legalTabs=['error','trace','fields'];
+let current=cases[0], selected=current.anchor, view='timeline', tab='error', browsing=false;
+const escape=s=>String(s??'Unavailable').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const group=(r,k)=>[...new Set(r.map(i=>i[k]))];
+const tag=(r)=>'R'+(group(current.rows,'requestid').indexOf(r.requestid)+1);
+const start=r=>r.performanceexecutionstarttime?Date.parse(r.performanceexecutionstarttime):null, duration=r=>r.performanceexecutionduration;
+const end=r=>start(r)+duration(r), isTimed=r=>start(r)!==null && duration(r)>0;
+const fault=r=>Boolean(r.exceptiondetails?.trim());
+const icon=r=>fault(r)?'<span class="dv-dot" aria-label="Exception recorded">!</span>':'';
+const pos=(r,base)=>'+'+(start(r)-base)+'–'+(end(r)-base)+' ms';
+function rollup(rows){
+ const timed=rows.filter(isTimed);
+ if(!timed.length) return {origin:null,width:null};
+ const origin=Math.min(...timed.map(start));
+ return {origin,width:Math.max(...timed.map(end))-origin};
+}
+function explain(r,rows,base){
+ if(r.mode===1) return '<strong>Asynchronous execution</strong>Same correlation. '+(base!==null?'Starts '+((start(r)-base)/1000)+' s after the first sync start. ':'')+'No enqueueing execution is recorded.';
+ if(r.depth===1) return '<strong>Observed at depth 1</strong>No parent is assigned. Other plug-ins may run at this depth on the same request.';
+ if(!isTimed(r))return '<strong class="dv-warn">Caller unresolved</strong>No execution start was recorded. The duration is available, but the execution cannot be placed on the timeline.';
+ const candidates=rows.filter(p=>p.mode===0&&p.depth===r.depth-1&&isTimed(p)&&start(p)<start(r)&&end(p)>end(r));
+ if(!candidates.length)return '<strong>Caller unresolved</strong>No enclosing execution at the previous depth.';
+ const why=candidates.length>1?'<strong class="dv-warn">'+candidates.length+' possible callers</strong>Both depth '+(r.depth-1)+' intervals contain this execution. No caller selected.':'<strong>Inferred caller</strong>Only one depth '+(r.depth-1)+' interval contains this execution. The log has no parent ID.';
+ return why+candidates.map(c=>'<button class="dv-link" data-parent="'+c.alias+'">↑ '+escape(c.typename)+' · '+pos(c,base)+'</button>').join('');
+}
+function detail(rows,base){
+ const r=rows.find(v=>v.alias===selected);
+ q('[data-info]').innerHTML='<div class="dv-eyebrow">Execution details</div><h3>'+escape(r.typename)+'</h3><div class="dv-metadata">'+tag(r)+' · Depth '+r.depth+' · '+(r.mode?'Async':'Sync')+' · '+duration(r)+' ms<br>'+escape(r.messagename)+' · '+escape(r.primaryentity)+'<br>'+(isTimed(r)?r.performanceexecutionstarttime.slice(11,-1)+' UTC':'Start unavailable')+'</div>';
+ qa('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
+ let body='';
+ if(tab==='error') body=fault(r)?'<pre class="dv-msg dv-error">'+escape(r.exceptiondetails)+'</pre>':'<div class="dv-sub">No exception recorded for this execution.</div>';
+ if(tab==='trace') body=r.messageblock?'<pre class="dv-msg">'+r.messageblock.split(String.fromCharCode(10)).map((l,i)=>(i+1)+'  '+escape(l)).join('&#10;')+'</pre>':'<div class="dv-sub">Trace text is empty or restricted. Exception details may still be available.</div>';
+ if(tab==='fields')body=[['Request ID',r.requestid],['Trace row ID',r.plugintracelogid],['Step ID',r.pluginstepid],['Created (UTC)',r.createdon]].map(([name,value])=>'<div class="dv-pair"><span>'+name+'</span>'+escape(value)+'</div>').join('');
+ q('[data-tabbody]').innerHTML=body;
+ q('[data-link]').innerHTML=explain(r,rows,base);
+}
+function executeRow(r,origin,width,inline){
+ let bar='<span class="dv-kind">'+(view==='requests'?'Depth '+r.depth:tag(r))+' · '+(r.mode?'Async':'Sync')+'</span>';
+ if(inline)bar=isTimed(r)?'<span class="dv-track"><span class="dv-bar" data-error="'+fault(r)+'" style="left:'+(100*(start(r)-origin)/width)+'%;width:'+(100*duration(r)/width)+'%"></span></span>':'<span class="dv-kind">Start unavailable</span>';
+ return '<button class="dv-exec '+(inline?'':'dv-plain')+'" aria-pressed="'+(r.alias===selected)+'" data-row="'+r.alias+'" aria-label="'+escape([r.typename,r.messagename,r.primaryentity,tag(r),'depth '+r.depth,r.mode?'async':'sync',duration(r)+' ms',fault(r)?'exception recorded':'no exception recorded'].join(', '))+'"><span class="dv-label" style="--level:'+(inline?r.depth-1:0)+'"><span class="dv-depth">D'+r.depth+'</span><span><span class="dv-name">'+escape(r.typename)+icon(r)+'</span><span class="dv-sub">'+(inline?tag(r)+' · ':'')+escape(r.messagename)+' '+escape(r.primaryentity)+'</span></span></span>'+bar+'<span class="dv-length">'+duration(r)+' ms</span></button>';
+}
+function lane(rows,base){
+ if(!rows.length)return '';
+ const {origin,width}=rollup(rows),async=rows[0].mode===1;
+ const label=async?'Async'+(base!==null?' · +'+((origin-base)/1000)+' s':'')+' · own scale':(width?'Synchronous':'Synchronous · untimed');
+ return '<div class="dv-axis"><span>'+label+'</span><span class="dv-ticks">'+(width?'<span>0</span><span>'+width/2+'</span><span>'+width+' ms</span>':'')+'</span><span style="text-align:right">Duration</span></div>'+rows.map(r=>executeRow(r,origin,width,true)).join('');
+}
+function matches(){
+ const term=q('[data-query]').value.trim().toLowerCase(), fail=q('[data-fail]').checked;
+ const hits=cases.map(c=>({c,rows:c.rows.filter(r=>(!fail||fault(r))&&[r.typename,r.messagename,r.primaryentity,r.requestid,r.correlationid,r.plugintracelogid,r.exceptiondetails,r.messagename+' '+r.primaryentity].join(' ').toLowerCase().includes(term))})).filter(h=>h.rows.length);
+ q('[data-matches]').innerHTML='<div class="dv-group">'+hits.length+' correlations · '+hits.reduce((n,h)=>n+h.rows.length,0)+' matching executions</div>'+hits.map(({c,rows})=>'<button class="dv-hit" data-result="'+c.id+'" data-anchor="'+(rows.find(r=>r.alias===c.anchor)||rows[0]).alias+'"><span><b>'+escape(c.title)+'</b><span class="dv-sub">'+c.rows[0].createdon.slice(11,19)+' UTC · '+c.correlationid.slice(0,8)+' · '+rows.length+' of '+c.rows.length+' match</span><span class="dv-sub">'+rows.map(r=>escape(r.typename)).join(' · ')+'</span></span><span class="dv-open">Open →</span></button>').join('')+(hits.length?'':'<div class="dv-help">No matching sample traces. Try ResolveRate or clear the filter.</div>');
+}
+function render(){
+ q('[data-case]').value=current.id;
+ q('[data-browse]').hidden=!browsing;q('[data-work]').hidden=browsing;
+ q('[data-view-title]').textContent=browsing?'Trace search':'Correlation details';
+ q('[data-find]').textContent=browsing?'← Return to correlation':'← All traces';
+ if(browsing){matches();return}
+ const rows=current.rows,sync=rows.filter(r=>r.mode===0),async=rows.filter(r=>r.mode===1),{origin,width}=rollup(sync),count=rows.filter(fault).length;
+ q('[data-guid]').textContent=current.correlationid;
+ q('[data-facts]').innerHTML=[[rows.length,rows.length===1?'execution':'executions'],[group(rows,'requestid').length,group(rows,'requestid').length===1?'request':'requests'],[Math.max(...rows.map(r=>r.depth)),'max depth'],[width===null?'—':width+' ms','sync window'],[count,'exception row'+(count===1?'':'s')]].map(([num,t],i)=>'<span class="'+(i===4?'dv-alert':'')+'"><b>'+num+'</b> '+t+'</span>').join('');
+ qa('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));
+ q('[data-next]').hidden=count<=1&&fault(rows.find(r=>r.alias===selected));
+ q('[data-next]').textContent=count>1?'Next exception ↓':'View exception';
+ let out='';
+ if(view==='timeline')out=lane(sync,origin)+lane(async,origin);
+ else{
+ const attr=view==='requests'?'requestid':'depth';
+ for(const key of group(rows,attr)){
+ const set=rows.filter(r=>r[attr]===key);
+ out+='<div class="dv-group">'+(view==='requests'?tag(set[0])+' · '+key:'Depth '+key)+' · '+set.length+(set.length===1?' execution':' executions')+'</div>'+set.map(r=>executeRow(r,0,0,false)).join('');
+ }}
+ q('[data-list]').innerHTML=out;
+ detail(rows,origin);
+}
+function remember(){}
+function restore(s){
+ const m=s?.modelContent,c=cases.find(c=>c.id===m?.example);
+ if(!c)return;
+ current=c;selected=c.rows.some(r=>r.alias===m.execution)?m.execution:c.anchor;
+ view=legalViews.includes(m.view)?m.view:'timeline';tab=legalTabs.includes(m.section)?m.section:'error';browsing=s.privateContent?.browsing===true;
+}
+q('[data-case]').innerHTML=cases.map(c=>'<option value="'+c.id+'">'+escape(c.title)+'</option>').join('');
+q('[data-case]').addEventListener('change',e=>{current=cases.find(c=>c.id===e.target.value)||cases[0];selected=current.anchor;browsing=false;tab='error';view='timeline';render();remember()});
+q('[data-query]').addEventListener('input',matches);q('[data-fail]').addEventListener('change',matches);
+root.addEventListener('click',event=>{
+ const btn=event.target.closest('button');if(!btn)return;
+ const d=btn.dataset;let focus='';
+ if(d.row||d.parent){selected=d.row||d.parent;focus='[data-row="'+selected+'"]'}
+ else if(d.tab)tab=d.tab;
+ else if(d.view)view=d.view;
+ else if('next' in d){const list=current.rows.filter(fault);selected=list[(list.findIndex(r=>r.alias===selected)+1)%list.length].alias;tab='error';if(list.length===1)focus='[data-row="'+selected+'"]'}
+ else if('find' in d){browsing=!browsing;focus=browsing?'[data-query]':'[data-row="'+selected+'"]'}
+ else if(d.result){current=cases.find(c=>c.id===d.result);selected=d.anchor;browsing=false;tab='error';view='timeline';focus='[data-row="'+selected+'"]'}
+ else return;
+ render();if(focus)q(focus)?.focus({preventScroll:true});remember();
+});
+restore(null);render();
+})();
+</script>
+<article>
+<p class="callout"><strong>Release direction.</strong> Launch Dataverse Studio as a public web alternative to XrmToolBox. Use <a href="examples/Studio-Environment-Preview.html">the revised Studio prototype</a> as the UI baseline. A user adds an environment once, switches accounts directly on its card and opens a verified workspace in each tab. Support independent customer tenants, member accounts and invited guests from the first live pilot. Keep Dataverse read-only. No plug-in changes or Azure Monitor resource are prerequisites.</p>
+<section id="section-01"><h2><span>01 / 10</span>The investigation</h2><p><strong>Try the baseline.</strong> In Contoso Production, open <strong>Update account</strong> and choose <strong>Inspect</strong> on the exception banner. Follow the highlighted <code>ValidateAddress</code> execution to the exception details. Switch between <strong>Waterfall</strong>, <strong>Operation tree</strong> and <strong>Executions</strong> without losing the selection.</p>
+<p><strong>Companion fixture.</strong> A user says that saving a sales order failed. The support engineer knows the approximate time and the phrase “No active price”. The engineer selects <strong>Sales sandbox</strong>, searches recent exceptions and opens the matching <code>ResolveRate</code> execution. The viewer immediately clears the search constraints for its second read and retrieves every accessible row with the same correlation ID in that environment. The original row stays selected.</p>
+<table class="multi">
+<thead>
+<tr>
+  <th>Execution</th>
+  <th>Request and operation</th>
+  <th style="text-align:right">Depth</th>
+  <th style="text-align:right">Interval from first start</th>
+  <th>Exception evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Execution">V · ValidateOrder</td>
+  <td data-heading="Request and operation">R1 · Update salesorder</td>
+  <td data-heading="Depth" style="text-align:right">1</td>
+  <td data-heading="Interval from first start" style="text-align:right">0–12 ms</td>
+  <td data-heading="Exception evidence">None recorded</td>
+</tr>
+<tr>
+  <td data-heading="Execution">A · RepriceOrder</td>
+  <td data-heading="Request and operation">R1 · Update salesorder</td>
+  <td data-heading="Depth" style="text-align:right">1</td>
+  <td data-heading="Interval from first start" style="text-align:right">20–270 ms</td>
+  <td data-heading="Exception evidence">Pricing failed</td>
+</tr>
+<tr>
+  <td data-heading="Execution">B · CalculateLine</td>
+  <td data-heading="Request and operation">R2 · Update salesorderdetail</td>
+  <td data-heading="Depth" style="text-align:right">2</td>
+  <td data-heading="Interval from first start" style="text-align:right">45–215 ms</td>
+  <td data-heading="Exception evidence">Line calculation failed</td>
+</tr>
+<tr>
+  <td data-heading="Execution">C · ResolveRate</td>
+  <td data-heading="Request and operation">R3 · RetrieveMultiple productpricelevel</td>
+  <td data-heading="Depth" style="text-align:right">3</td>
+  <td data-heading="Interval from first start" style="text-align:right">90–150 ms</td>
+  <td data-heading="Exception evidence">No active price for the order currency</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What the engineer learns.</strong> One correlation contains three requests and four executions. A and V share a request at depth 1. Only A encloses B. Only B encloses C. The viewer suggests A → B → C and explains each link. Opening C shows the most specific diagnostic in this example. The next step is to check the price list and currency for that order. The evidence alone cannot establish the underlying business cause.</p>
+<p><strong>What the engineer can measure.</strong> The synchronous window spans 270 ms. Summing the durations gives 492 ms because processing overlaps. The longest plug-in ran for 250 ms, of which an unknown portion may include nested work. The user's total save time is unknown. Three exception-bearing rows may describe one incident.</p>
+<p>Try the other fixtures. <strong>Overlapping executions</strong> adds a second possible depth-2 caller. <strong>Account onboarding</strong> has 250 ms of observed sync activity and an 80 ms background execution starting 30 s later. <strong>Missing callers</strong> contains only a depth-3 exception with no start time.</p>
+<h3>Release boundary</h3>
+<table class="half">
+<thead>
+<tr>
+  <th>Deliver in the first release</th>
+  <th>Add after evidence from the pilot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Deliver in the first release">Cross-tenant sign-in, consent and discovery, one Environments list, per-tab account switching, trace-setting indicator, time and ID search</td>
+  <td data-heading="Add after evidence from the pilot">Team policy management and shared environment directories</td>
+</tr>
+<tr>
+  <td data-heading="Deliver in the first release">Correlation groups, Waterfall, Operation tree, Executions and a synchronized inspector</td>
+  <td data-heading="Add after evidence from the pilot">Application Insights and System Jobs overlays, optional instrumented links</td>
+</tr>
+<tr>
+  <td data-heading="Deliver in the first release">Session-scoped reports, reauthorized links and a sanitized JSON summary</td>
+  <td data-heading="Add after evidence from the pilot">Historical trends, saved team investigations, approved archival</td>
+</tr>
+<tr>
+  <td data-heading="Deliver in the first release">First-party module registry, read-only connectors and export policy</td>
+  <td data-heading="Add after evidence from the pilot">New metadata, operations and reporting modules with their own permissions</td>
+</tr>
+</tbody>
+</table>
+<p>Editing registrations, enabling tracing, deleting logs, replaying calls and running arbitrary queries all stay outside the viewer. A later write-capable module should have an independent authorization policy, an explicit environment check, a preview of changes and an audit trail.</p>
+</section>
+<section id="section-02"><h2><span>02 / 10</span>Screens and actions</h2><h3>Studio shell</h3>
+<p>Follow the <a href="examples/Studio-Environment-Preview.html">approved UI baseline</a>. Keep the dark navigation rail, light and dark content themes, compact type, teal selection cues, grouped navigation and persistent environment switcher. Reserve red for observed exceptions and actionable errors. Show production risk through a labeled badge. Back every color cue with text, a shape or an accessible label.</p>
+<ul>
+<li><strong>Observability</strong> contains Overview, Trace Explorer and Analytics. Overview and Analytics use only permitted counts and evidence already loaded for the current scope. <strong>Workspace</strong> contains Investigations, Environments and Settings. Investigations holds authorized references for this session and rechecks access on reopen. Keep Quick find and keyboard navigation available. Surface only implemented actions allowed by the current capabilities.</li>
+<li>Show customer, environment, active Microsoft account and guest status together in the header. Keep the sidebar synchronized with the same verified target. Make the tenant and organization IDs available to distinguish identical labels. Keep the Studio owner distinct from the account reading Dataverse.</li>
+<li>Trace Explorer places four measures above the search bar. Use <strong>Correlation groups</strong>, <strong>Observed executions</strong>, <strong>Groups with exceptions</strong> and <strong>P95 execution duration</strong> for the loaded search sample. Show coverage and exclusions, restrict exception counts by permission and suppress p95 below 20 valid durations. The selected correlation has its own counts.</li>
+</ul>
+<h3>Environments</h3>
+<p><a href="examples/Studio-Environment-Preview.html">Try the offline example</a>. From <strong>Environments</strong>, choose <strong>Add environment</strong>, select Northwind Sandbox and choose Alex Morgan as a guest. Open it, then use <strong>Switch account</strong> on the card. Sam Davis demonstrates denied trace access. Riley Lee demonstrates a customer member. The sample picker simulates discovery and identity in a fixed catalog.</p>
+<ol>
+<li><strong>Add environment.</strong> Choose the customer directory and sign in with Microsoft as a member or invited guest. Follow that customer's consent policy. After any administrator handoff, the original user retries sign-in. Discover eligible environments under the chosen identity and select one.</li>
+<li><strong>Verify automatically.</strong> Check the resource tenant, account, trusted origins, organization, Dataverse user and trace read access. Show the outcome and next action. A denied read or cancellation leaves the previous authorized workspace unchanged.</li>
+<li><strong>Open environment.</strong> Confirm production or unclassified targets explicitly. On success, save one entry per owner, cloud, resource tenant and organization. The last verified account is a hint for the next open. Recheck access for every open. The user never maintains a separate authentication record.</li>
+<li><strong>Explore, Switch account or Reconnect.</strong> Explore opens a saved target. Switch account verifies a different identity against the same target. Reconnect restores the expected identity. Only a successful open changes the tab. Clear prior results, inspector, reports, searches, cursors and pending output, then ignore delayed responses. Another tab may use a different account for the same environment.</li>
+<li><strong>Disconnect or forget.</strong> Disconnect releases this tab. Forget environment removes the owner's saved entry after handling active workspaces. Forget customer covers all of that owner's entries for the selected tenant. Sign-out ends all tabs for the session. These actions do not revoke customer consent. On detected access loss, clear affected scopes across tabs and preserve unrelated access.</li>
+</ol>
+<p>The preview uses synthetic accounts and supports local sample exploration. Persistent notes, browser-stored investigations and log imports stay outside the live release. Offer only a policy-approved, sanitized JSON summary for live exports. Run the member and guest journeys in two independently administered tenants before release.</p>
+<h3>Finding traces</h3>
+<ol>
+<li><strong>Jump to an ID.</strong> Select Correlation, Request or Trace row. Accept a complete GUID with optional braces and surrounding whitespace. Validate it, show the normalized value and reject an all-zero ID. An exact lookup ignores the recent time picker. If a request matches multiple correlations, present a choice.</li>
+<li><strong>Explore recent executions.</strong> Live searches default to the last 15 minutes by log creation time. The preview uses a 24-hour synthetic sample. Offer 1 h, 6 h, 24 h and a custom bounded range. Let the user combine message, table, plug-in type, step ID, mode, depth range, minimum duration and exception presence. Store UTC internally. Show the time zone and the UTC equivalent of local dates.</li>
+<li><strong>Review matches.</strong> Group the loaded results by correlation with an expandable list of matching executions. Show latest log time, representative message and table, matched rows, distinct known requests, max observed depth and checked exceptions. The representative is the selected hit or latest match, never an asserted root. A lone row without a correlation remains individually inspectable.</li>
+<li><strong>Find an exception phrase.</strong> Require the same detail permission for phrase matching and counts as for viewing the underlying exception text. Scan only the checked, policy-permitted records in the bounded search. Show “6 matches among 200 checked · more available”. Keep free text out of history and telemetry. Support explicit continuation. No background full-table search.</li>
+<li><strong>Open correlation.</strong> Keep the search state for Back. Announce how many additional rows the second query found. Start with the chosen row. For a pasted correlation prefer a deepest checked exception on the initial page, breaking ties deterministically, then the earliest timed execution. Say why it was selected. Keep the selection stable as more evidence arrives.</li>
+</ol>
+<h3>Correlation workspace</h3>
+<table class="two">
+<thead>
+<tr>
+  <th>Surface</th>
+  <th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Surface">Correlation header</td>
+  <td data-heading="Behavior">Full correlation ID, copy and share actions, observed duration, execution and request counts, maximum recorded depth, refresh status and coverage warnings. The exception banner offers <strong>Inspect</strong> for a recorded failure without claiming a root cause.</td>
+</tr>
+<tr>
+  <td data-heading="Surface">Waterfall</td>
+  <td data-heading="Behavior">Align operation and execution labels, request groups, recorded depth, times and durations. Supply keyboard-accessible timing details. Zoom changes scale only. Untimed rows have no invented bars.</td>
+</tr>
+<tr>
+  <td data-heading="Surface">Operation tree</td>
+  <td data-heading="Behavior">Expand requests into executions. Separate repeated messages by request ID and show full GUIDs on inspection. Preserve missing depth levels. Dotted inferred links carry a text label. Keep unresolved executions and ambiguous candidates visible.</td>
+</tr>
+<tr>
+  <td data-heading="Surface">Executions</td>
+  <td data-heading="Behavior">Sortable keyboard-accessible table for every row, including unknown fields, time, duration, request, depth and relationship evidence. Sorting affects display only.</td>
+</tr>
+<tr>
+  <td data-heading="Surface">Background work</td>
+  <td data-heading="Behavior">Separate async lane with an offset from synchronous activity where available. Exclude background delay from the synchronous window.</td>
+</tr>
+<tr>
+  <td data-heading="Surface">Inspector</td>
+  <td data-heading="Behavior"><strong>Trace messages</strong> shows ordered lines and local find. <strong>Exception</strong> shows permitted plain text. <strong>Context</strong> shows identifiers, type, mode, timings and permitted step metadata. <strong>Evidence</strong> shows relationship reasons, intervals, alternatives and uncertainty.</td>
+</tr>
+</tbody>
+</table>
+<p>Use one shared selection key for all views. Highlight by plug-in, message, request, depth or exceptions without rebuilding the graph. If the user hides context, retain a visible count and “Show all”. Jumping to an execution expands its ancestors. <strong>Inspect</strong> brings the exception tab and content into view and moves keyboard focus to the inspector.</p>
+<p>On desktop, place the correlation list to the left and the selected investigation to the right, with the inspector beneath its visualization. On narrow screens, collapse the navigation and place the selectable group list above the investigation. Keep the active environment visible. Let the user return to the selected row. Require visible focus, screen-reader announcements for changes, readable contrast and a table alternative to bars. Avoid hover-only controls.</p>
+<h3>Results that need explanation</h3>
+<table class="two">
+<thead>
+<tr>
+  <th>Condition</th>
+  <th>Display and recovery</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Condition">Successful query, zero rows</td>
+  <td data-heading="Display and recovery">“No visible trace records.” Show current setting, retention note, environment and time range. Offer exact ID lookup or refresh.</td>
+</tr>
+<tr>
+  <td data-heading="Condition">Current setting Off or Exceptions</td>
+  <td data-heading="Display and recovery">Previously stored rows can still appear. Warn that ordinary executions may be missing. Give an administrator a link to tracing guidance.</td>
+</tr>
+<tr>
+  <td data-heading="Condition">Text unavailable</td>
+  <td data-heading="Display and recovery">Preserve timing, identifiers and permitted exception details. Explain that empty or restricted trace text can both appear as null.</td>
+</tr>
+<tr>
+  <td data-heading="Condition">Page interrupted or limited</td>
+  <td data-heading="Display and recovery">Show loaded counts, cause, last refresh and Continue or Retry. Keep links provisional.</td>
+</tr>
+<tr>
+  <td data-heading="Condition">Selected row no longer visible</td>
+  <td data-heading="Display and recovery">Show “Record unavailable” and requery the correlation. Avoid silently substituting a different row.</td>
+</tr>
+<tr>
+  <td data-heading="Condition">No reliable timing</td>
+  <td data-heading="Display and recovery">Use Operation tree and Executions to review request groups and depth. Label creation times as log times.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="section-03"><h2><span>03 / 10</span>What Dataverse records</h2><p>The adapter reads the <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/plugintracelog?view=dataverse-latest">Plug-in Trace Log Web API entity</a>. Keep source facts separate from derived UI values.</p>
+<table class="two">
+<thead>
+<tr>
+  <th>Logical columns</th>
+  <th>Model and interpretation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Logical columns"><code>organizationid</code>, <code>plugintracelogid</code></td>
+  <td data-heading="Model and interpretation">Check the organization against the verified environment in this tab. The trace row GUID identifies an observed execution record.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>correlationid</code>, <code>requestid</code></td>
+  <td data-heading="Model and interpretation">Correlation groups related rows. Request identifies the message request. Both may be absent or unusable.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>typename</code>, <code>pluginstepid</code></td>
+  <td data-heading="Model and interpretation">Class and registration step GUID. Neither identifies an invocation. Keep repetitions.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>messagename</code>, <code>primaryentity</code></td>
+  <td data-heading="Model and interpretation">Display the business operation, e.g. <code>Update salesorder</code>. Support custom messages and unbound operations without an entity.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>depth</code>, <code>mode</code>, <code>operationtype</code></td>
+  <td data-heading="Model and interpretation">Nullable depth. Mode 0 sync, 1 async. Operation type 0 unknown, 1 plug-in, 2 workflow activity. Preserve future values as unknown with raw code.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>performanceexecutionstarttime</code>, <code>performanceexecutionduration</code></td>
+  <td data-heading="Model and interpretation">UTC instant and duration in milliseconds. The end time is derived. Retain the original precision.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>performanceconstructorstarttime</code>, <code>performanceconstructorduration</code></td>
+  <td data-heading="Model and interpretation">Separate constructor measurement. Never add it blindly to execution time.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>createdon</code></td>
+  <td data-heading="Model and interpretation">Log creation instant, useful for recent searches, retention and deterministic display.</td>
+</tr>
+<tr>
+  <td data-heading="Logical columns"><code>exceptiondetails</code>, <code>messageblock</code></td>
+  <td data-heading="Model and interpretation">Sensitive exception and trace text. Classify exceptions only when inspected. Fetch trace text on explicit demand.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Three meanings of operation.</strong> A user thinks in terms of Create, Update or a custom API. An individual request can run several plug-ins. The column <code>operationtype</code> describes the kind of custom code. The SDK <a href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.iexecutioncontext?view=dataverse-sdk-latest">execution context</a> also has an <code>OperationId</code> for a related system job. The standard trace row has no such column, parent trace ID, pipeline stage, business record ID, explicit commit outcome or platform-wide success flag.</p>
+<p><strong>Capture limits.</strong> Dataverse can log nothing, exceptions, or both ordinary completions and exceptions. Trace calls are batched at completion or failure. The latest 10 KB of trace lines are retained per trace and earlier lines can disappear. The default daily cleanup targets records older than 24 hours. Logs may survive a transaction rollback. A missing line, a present row and an empty query each leave the transaction outcome uncertain. Enable broader tracing only for bounded troubleshooting with an administrator responsible for restoring the prior setting. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/logging-tracing">Microsoft tracing and logging guidance</a></p>
+<p><strong>Access limits.</strong> Microsoft documents that <code>messageblock</code> is returned as null to users without the System Administrator role. A reader with the appropriate table privilege can still investigate metadata and <code>exceptiondetails</code>. Never request <code>configuration</code>, <code>secureconfiguration</code> or <code>profile</code>. The viewer must be useful with the Trace messages tab entirely unavailable. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/logging-tracing#access-to-sensitive-columns">Sensitive columns</a></p>
+<p>Expose <strong>three independent coverage indicators</strong>. Fetch state tells whether paging is finished. Capture state shows the current organization setting and when it was read, with historical coverage unknown. Detail state reports whether text was requested and returned. “All pages read” is a statement about this query at this time.</p>
+</section>
+<section id="section-04"><h2><span>04 / 10</span>Correlation engine</h2><p>Implement a pure, deterministic function <code>BuildInvestigation(rows, scope, coverage, policyVersion)</code>. The same visible evidence must produce the same result regardless of delivery order. Use the same output for the Waterfall, Operation tree, Executions, reports and exports.</p>
+<h3>Identity and grouping</h3>
+<ul>
+<li><strong>Scope</strong> is the cloud, verified resource tenant and Dataverse organization. Bind caches and continuations to that scope plus Studio owner, connected identity, Dataverse user, environment entry, tab, target version, generation and session. Never group rows or infer relationships across scopes.</li>
+<li><strong>Execution</strong> is keyed by scope and <code>plugintracelogid</code>. Reject missing primary keys, flag contradictory duplicate payloads and deduplicate repeat deliveries of the same row. Distinct IDs remain distinct even when every other attribute matches.</li>
+<li><strong>Investigation</strong> is keyed by scope and valid <code>correlationid</code>. Without it, use a singleton keyed by execution. A null or empty GUID must never become a shared bucket.</li>
+<li><strong>Request group</strong> is keyed by investigation and a valid <code>requestid</code>. Give an unidentified request a row-local placeholder and exclude it from the distinct known request count. If one request shows multiple message/table pairs, preserve each subgroup and flag the variation. Never merge by message or type alone.</li>
+<li><strong>Depth</strong> is a recorded observation used for grouping and candidate selection. Treat nonpositive or missing values as unknown. The platform uses depth for loop prevention. It can change with the execution path. <a href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.iexecutioncontext.depth?view=dataverse-sdk-latest">SDK depth semantics</a></li>
+</ul>
+<h3>From rows to proposed links</h3>
+<p>Build an observed hierarchy of <strong>correlation → requests → executions</strong> first. Overlay a separate, optional graph of possible calls between executions. A request group and a candidate caller answer different questions. A single flat sort or a stack built from adjacent rows will confuse siblings and nested requests.</p>
+<pre><code class="language-text">For each scoped correlation
+  Normalize IDs, UTC times, nullable codes and durations
+  Dedupe by execution key and partition by mode
+  Order timed rows by execution start, depth, descending end, then row ID
+  Order untimed rows after timed rows by creation time, then row ID
+  Build request groups and an interval index per synchronous depth
+
+  For each execution c
+    If async or mode unknown         → independent lane
+    If no correlation                → standalone execution
+    If depth is unknown              → unresolved
+    If depth is 1                    → top level observed
+    If c has no reliable interval    → unresolved with reason
+
+    Find synchronous p in this correlation at depth c.depth − 1
+       with p.start &lt; c.start and p.end &gt; c.end
+    Record potential timing conflicts at that depth
+    If multiple strict candidates    → ambiguous, list all
+    If tied, coarse or conflicting   → unresolved, show possible callers
+    If exactly one strict candidate  → inferred, explain both intervals
+    Otherwise                        → unresolved, retain original depth
+</code></pre>
+<p><strong>Timing policy v1.</strong> A valid interval needs a parsed start, a finite nonnegative duration and checked end arithmetic. Zero duration gets a marker but cannot support inference. A tied boundary, an overlapping alternative with uncertain timing, a depth-adjacent row with missing time that could be the caller, or timestamps too coarse to establish strict containment block a unique inference. Do not add artificial milliseconds. Treat the source as coarse until a sandbox precision test justifies time-based inference. Configure a conservative error bound for each observed endpoint, including duration rounding. Require each containment margin to exceed the sum of its two endpoint bounds. If either bound is unknown, withhold the link and label time-window metrics approximate. Keep duration labels even when a row cannot be positioned. The examples deliberately use precise synthetic times.</p>
+<p><strong>Reasons to withhold a link.</strong> No depth-2 evidence for a depth-3 execution, multiple enclosing candidates, equal timestamps, a different correlation, unknown mode, an async boundary and missing span endpoints are different states. Name the applicable one. No nearest-neighbor fallback, depth jumps or links based on matching GUID prefixes. A depth-1 execution is an observed top level, which need not be the initiating user action.</p>
+<p><strong>Different messages and request IDs are expected.</strong> A nested operation often changes both. Exact request membership does not prove a caller. An async execution with the same correlation is visible alongside sync work. Keep distinct async attempts separate and avoid assigning an enqueueing plug-in from proximity. Related work with a different correlation requires an explicit bridge or a manual side-by-side comparison. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/handle-exceptions#retry-an-asynchronous-plug-in">Async retries and exception behavior</a></p>
+<p><strong>Partial data.</strong> Mark links provisional while pages remain. On continuation or refresh rerun the pure function over the updated snapshot. A second caller can turn an inference into an ambiguity. Preserve selection by execution key and announce changed links. After refresh, use the new successful result as authoritative for visibility. Avoid retaining removed records indefinitely.</p>
+<p><strong>Scale.</strong> Use an interval tree or sorted depth buckets with a sweep for containment queries. Budget approximately <code>O(n log n + k)</code> for indexed interval reporting, where <code>k</code> counts candidates. Adversarial overlaps can be quadratic. Bound evaluation, expose “too many candidates” and keep the flat table available. Never present the first retained candidate as unique when work is capped. Parent depth strictly decreases, preventing cycles in v1.</p>
+<h3>Metrics and evidence</h3>
+<table class="two">
+<thead>
+<tr>
+  <th>Measure</th>
+  <th>Definition and safeguards</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Measure">Observed sync window</td>
+  <td data-heading="Definition and safeguards">Latest valid sync end minus earliest valid sync start, including gaps. Return null with no valid intervals. Show timed count over total.</td>
+</tr>
+<tr>
+  <td data-heading="Measure">Sync coverage in time</td>
+  <td data-heading="Definition and safeguards">Merge overlapping sync intervals and sum their union. Compare to window to find gaps. An uncovered interval has no observed plug-in work. Its cause is unknown.</td>
+</tr>
+<tr>
+  <td data-heading="Measure">Longest execution</td>
+  <td data-heading="Definition and safeguards">Max valid duration by mode, including rows with missing starts. Link all ties. Avoid summing nested durations as latency or estimating database time from gaps.</td>
+</tr>
+<tr>
+  <td data-heading="Measure">Depth and repetition</td>
+  <td data-heading="Definition and safeguards">Max known depth, distribution and repetitions by type, step, message and table. Repetition at increasing depths is a lead for investigation, never a loop verdict.</td>
+</tr>
+<tr>
+  <td data-heading="Measure">Exceptions</td>
+  <td data-heading="Definition and safeguards">Count rows with nonblank details. Also count distinct affected correlations. Distinguish no exception recorded, unchecked and unavailable. Exception-bearing rows can reflect propagation.</td>
+</tr>
+<tr>
+  <td data-heading="Measure">Evidence for a caller</td>
+  <td data-heading="Definition and safeguards">Return kind, parent if unique, ordered candidate IDs, reason codes, depth pair, interval comparison, policy version and provisional flag. No confidence percentages.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="section-05"><h2><span>05 / 10</span>Application architecture</h2><p>Use a <strong>modular monolith</strong>. Serve a React and TypeScript interface from an ASP.NET Core 10 web app. Put delegated identity, query restrictions and sensitive-field handling in the same-origin backend. Keep the correlation engine independent of HTTP and Dataverse SDK classes. Serve independent customers from one public deployment with strict tenant and account boundaries.</p>
+<div class="flow" aria-label="Application data flow">
+<div><span class="micro">Browser</span><b>Studio shell</b>Search, inspect, report and share.<hr>Same-origin session with anti-forgery checks.</div>
+<div><span class="micro">ASP.NET Core</span><b>Trace service</b>Verify the user and environment with Entra ID. Apply read limits and field policy.<hr>Group records, explain possible links and sanitize exports.</div>
+<div><span class="micro">Read only</span><b>Dataverse</b>Trace rows and optional step metadata.<hr><b>Azure Monitor</b>Optional telemetry with separate access.</div>
+</div>
+<table class="normal">
+<thead>
+<tr>
+  <th>Boundary</th>
+  <th>Owns</th>
+  <th>Excludes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Boundary"><code>Studio.Shell</code></td>
+  <td data-heading="Owns">Navigation, Environments, account switching and verified tab context, policy, links and common error states</td>
+  <td data-heading="Excludes">Trace-specific rules</td>
+</tr>
+<tr>
+  <td data-heading="Boundary"><code>Studio.Traces</code></td>
+  <td data-heading="Owns">Search, expand, inspect, report and export handlers, DTOs, budgets</td>
+  <td data-heading="Excludes">Arbitrary OData or KQL from users</td>
+</tr>
+<tr>
+  <td data-heading="Boundary"><code>Studio.Correlation</code></td>
+  <td data-heading="Owns">Typed records, grouping, interval rules, metrics, explanation codes</td>
+  <td data-heading="Excludes">Networking, UI and persistence</td>
+</tr>
+<tr>
+  <td data-heading="Boundary"><code>Studio.Dataverse</code></td>
+  <td data-heading="Owns">Token-bound HTTP client, projections, paging, resilience and capability probes</td>
+  <td data-heading="Excludes">Caller inference and raw upstream responses to the UI</td>
+</tr>
+<tr>
+  <td data-heading="Boundary"><code>Studio.Web</code></td>
+  <td data-heading="Owns">Same-origin routes, security filters, React assets and telemetry redaction</td>
+  <td data-heading="Excludes">Long-term trace storage</td>
+</tr>
+<tr>
+  <td data-heading="Boundary"><code>Studio.Tests</code></td>
+  <td data-heading="Owns">Synthetic fixtures, adapter replay tests, integration and accessibility checks</td>
+  <td data-heading="Excludes">Real customer trace captures in source control</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Storage.</strong> Keep a server-controlled catalog of supported cloud hosts, verified tenant and organization bindings, and restrictive customer policies. No publisher-side customer pre-registration is required. Persist one private environment entry per owner and verified target with the last verified account as a hint. Keep live identity and grants in the tab workspace. Isolate delegated tokens in protected server-side session partitions by owner, client, cloud, resource tenant and principal. Keep active investigations and short-lived continuations in process for the pilot. Expire idle investigations after 10 minutes and clear on sign-out, switch or access failure. Detailed text stays only in the active inspector and request lifetime. No trace database, local storage, service-worker caching or raw text history. A restart may require reauthentication and a fresh query.</p>
+<p><strong>Future module contract.</strong> Register first-party modules at build time with key, label, route, required capabilities, environment scope and read/write classification. Supply an immutable environment context, typed services, cancellation and audit hooks. Enforce policy at the server even if a module is hidden. A future step browser can open traces by step ID and a system-job viewer can link by verified job ID. Keep external code loading outside the pilot trust boundary.</p>
+<h3>Why this delivery model</h3>
+<table class="normal">
+<thead>
+<tr>
+  <th>Alternative</th>
+  <th>When it makes sense</th>
+  <th>Trade-off for this use case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Alternative">Web app with delegated backend, recommended</td>
+  <td data-heading="When it makes sense">Multiple teams need one release and reauthorized links</td>
+  <td data-heading="Trade-off for this use case">Requires hosting, app registration and strict handling of text in transit</td>
+</tr>
+<tr>
+  <td data-heading="Alternative">Desktop or XrmToolBox extension</td>
+  <td data-heading="When it makes sense">Data must stay on the operator's workstation</td>
+  <td data-heading="Trade-off for this use case">Distribution, upgrades and shared navigation become client concerns</td>
+</tr>
+<tr>
+  <td data-heading="Alternative">Model-driven custom page or PCF</td>
+  <td data-heading="When it makes sense">One organization wants diagnostics inside an existing app</td>
+  <td data-heading="Trade-off for this use case">Installation and lifecycle follow each environment</td>
+</tr>
+<tr>
+  <td data-heading="Alternative">Application Insights alone</td>
+  <td data-heading="When it makes sense">Managed telemetry export already covers the required signals</td>
+  <td data-heading="Trade-off for this use case">Separate access, coverage and delivery time. Native trace inspection remains useful</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="section-06"><h2><span>06 / 10</span>Reading data end to end</h2><h3>Verify the selected environment and account</h3>
+<ol>
+<li>Use separate publisher-owned <a href="https://learn.microsoft.com/en-us/entra/identity-platform/single-and-multi-tenant-apps">multitenant Entra web registrations</a> for Studio owner sign-in and the Dataverse connector. Support organizational accounts in the commercial cloud. Verify the publisher for both registrations, keep certificates server-side and bind each callback to its own flow. Customer policy may require admin approval for either application.</li>
+<li>Establish the Studio owner through the organizations authority. Use the chosen customer tenant GUID for the <a href="https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow#request-an-authorization-code">connector challenge</a>, including guest sign-in. Verify issuer, audience, tenant and tenant-local identity using Microsoft.Identity.Web. Select the exact tenant-local account from its isolated MSAL partition. Request Dynamics CRM <code>user_impersonation</code> only on the connector. After an admin handoff, require the intended user to repeat sign-in and verification.</li>
+<li>Call <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/discovery-service">Global Discovery</a> with its own token. Select an enabled instance for the verified principal and target tenant. Require trusted commercial origins. Environments available solely through delegated administration are excluded. Acquire a separate <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/authenticate-oauth">delegated organization token</a>. Match <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/whoamiresponse?view=dataverse-latest">WhoAmI</a> to the discovered organization and bind its Dataverse user. A one-row metadata read distinguishes trace denial from an empty result. Run the checks automatically. On Open revalidate the binding, permissions and target before committing the environment to that tab.</li>
+<li>If permitted, read <code>organizations({organizationId})?$select=plugintracelogsetting</code> and display Off (0), Exceptions (1), All (2) or Unknown. Show the read timestamp. Failure of this optional probe must leave investigation available. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/organization?view=dataverse-latest">Organization properties</a></li>
+</ol>
+<h3>Query plan</h3>
+<p>These are illustrative HTTP shapes for the server adapter. Resolve the API base from the verified target, encode values once and use typed builders. All Dataverse operations in this module are reads. Use <code>Accept: application/json</code> and OData 4.0 headers.</p>
+<p><strong>1. Find a bounded set of hits.</strong> Use a half-open UTC window over creation time so adjacent searches have no shared boundary. Include only active filters. A complete ID search takes a separate equality path.</p>
+<pre><code class="language-http">GET /api/data/v9.2/plugintracelogs?$select=plugintracelogid,organizationid,correlationid,requestid,createdon,typename,messagename,primaryentity,depth,mode,operationtype,pluginstepid,performanceexecutionstarttime,performanceexecutionduration&amp;$filter=createdon ge 2026-05-12T09:30:00Z and createdon lt 2026-05-12T09:45:00Z and depth ge 3&amp;$orderby=createdon desc,plugintracelogid asc
+Prefer: odata.maxpagesize=100
+</code></pre>
+<p><strong>2. Check exceptions when requested.</strong> For an exception search or a correlation being opened, take bounded chunks of already authorized row IDs and project only ID and <code>exceptiondetails</code>. Stream the response. Compute presence and optional phrase match after policy masking, then discard the text. Do not send bulk stacks to the browser. When a row is missing, blocked or over the byte budget, keep it unchecked or unavailable. Never translate an incomplete check into zero exceptions.</p>
+<pre><code class="language-http">GET /api/data/v9.2/plugintracelogs?$select=plugintracelogid,exceptiondetails&amp;$filter=(plugintracelogid eq 6b8921e3-39a1-4f91-a813-999c7123ffd4 or plugintracelogid eq 64a198ea-39a1-4f91-a813-999c7123ffd3)
+</code></pre>
+<p>Use up to 25 IDs per chunk initially. Prioritize the selected row and viewport. Follow all returned pages within budget. For phrase searches keep a checked-row count and fetch more metadata pages on request, including when a page has no matches. Use exact or prefix filters for short structured columns after validation. Avoid broad memo filters and leading wildcards. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/query-antipatterns">Query anti-patterns</a> · <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/filter-rows">OData filters</a></p>
+<p><strong>3. Expand using only the scoped correlation.</strong> No search window, depth, message, mode, text, request ID or exception predicate survives this transition. The organization is fixed by the verified tab scope. For a request lookup, first resolve its matching correlation choices. For a row lookup, retrieve the row, then expand if possible. Pin this scope-verified anchor even if it falls beyond a page limit. Count the anchor within the sample budget, label the partial sample and deduplicate by row ID when its page arrives.</p>
+<pre><code class="language-http">GET /api/data/v9.2/plugintracelogs?$select=plugintracelogid,organizationid,correlationid,requestid,createdon,typename,messagename,primaryentity,depth,mode,operationtype,pluginstepid,performanceexecutionstarttime,performanceexecutionduration,performanceconstructorstarttime,performanceconstructorduration&amp;$filter=correlationid eq 5c17be32-ec17-4747-93c2-5b98feac1384&amp;$orderby=createdon asc,plugintracelogid asc
+Prefer: odata.maxpagesize=250
+</code></pre>
+<p><strong>4. Inspect one row.</strong> Request the field for the selected tab only. Verify returned scope, correlation and row ID before release. Render exception text after policy checks. The equivalent trace request substitutes <code>messageblock</code> for <code>exceptiondetails</code>.</p>
+<pre><code class="language-http">GET /api/data/v9.2/plugintracelogs(6b8921e3-39a1-4f91-a813-999c7123ffd4)?$select=plugintracelogid,organizationid,correlationid,exceptiondetails
+</code></pre>
+<p><strong>5. Resolve a registration on demand.</strong> When a step GUID exists, read <code>sdkmessageprocessingsteps({pluginstepid})?$select=name,stage,rank,modifiedon</code> once per distinct selected step in the current session. Label this <strong>Current registration</strong>. The step could have changed or been removed since the trace. Never infer historical ordering from the current rank. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/sdkmessageprocessingstep?view=dataverse-latest">Registration step properties</a></p>
+<h3>Paging, freshness and load</h3>
+<ul>
+<li>Use deterministic ordering with a unique final key. Follow the exact <code>@odata.nextLink</code> with the original page-size preference. Validate origin and path, never reconstruct the token or accept a paging URL from the client. Avoid <code>$skip</code> and mixing <code>$top</code> with paging. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/page-results">Dataverse paging</a></li>
+<li>Start with 100 metadata hits per search page and 250 per correlation page. Automatically fetch up to 1,000 correlation rows or 8 MiB of metadata, whichever comes first. Continue explicitly up to a 5,000-row interactive ceiling. At a hard stop say “Limited”, keep an accessible sample and show the reason. These are product budgets, independent of service limits.</li>
+<li>Cap each exception scan at 200 rows or 2 MiB of decoded text before requiring continuation. Limit individual detail rendering to 128 KiB and distinguish viewer clipping from possible source truncation. Check content length while streaming, including decompressed data.</li>
+<li>Allow two concurrent upstream reads per user and organization, one ordered chain per paged query. Propagate cancellation on navigation. Honor <code>Retry-After</code> on 429 across that user's work. On transient 5xx or network errors, retry idempotent reads at most twice with jitter. Stop automatic waits after a 20 s interactive budget. If the server asks for longer, show the remaining cooldown and respect it. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/api-limits">Service protection</a></li>
+<li>Default to manual refresh. An opt-in 15 s watch mode runs only for the focused correlation, stops after five minutes, pauses on throttling and never overlaps reads. Re-read the correlation to capture late arrivals. A successful refresh replaces the old snapshot. During a partial refresh show the previous version as stale and keep the two sets separate. Paging is not a transactional snapshot.</li>
+</ul>
+</section>
+<section id="section-07"><h2><span>07 / 10</span>Contracts for the first build</h2><p>Expose a versioned same-origin API at <code>/api/v1</code>. Internal read requests with complex or sensitive criteria use POST and anti-forgery validation. No write method is forwarded to Dataverse. Trace endpoints require a signed-in owner and a verified environment. Consent handoffs use a separate one-time transaction.</p>
+<table class="normal">
+<thead>
+<tr>
+  <th>Route</th>
+  <th>Input</th>
+  <th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Route"><code>GET /environments</code></td>
+  <td data-heading="Input">Owner session</td>
+  <td data-heading="Output">Private saved environments with account hints and risk classification</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /environment-flows</code></td>
+  <td data-heading="Input">Intent to add, switch account, reconnect or open, tab context and customer or saved target</td>
+  <td data-heading="Output">Bound flow and any required Microsoft challenge</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /consent/start</code></td>
+  <td data-heading="Input">Customer directory and fixed app</td>
+  <td data-heading="Output">Independent administrator handoff with no authority to open an environment</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>GET /environment-flows/{id}/candidates</code></td>
+  <td data-heading="Input">Verified flow identity</td>
+  <td data-heading="Output">Eligible targets from delegated discovery</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /environment-flows/{id}/verify</code></td>
+  <td data-heading="Input">Selected candidate or saved environment</td>
+  <td data-heading="Output">Automatic organization and trace access checks, status and confirmation requirements</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /environment-flows/{id}/open</code></td>
+  <td data-heading="Input">Verified flow, expected workspace generation and any required confirmation</td>
+  <td data-heading="Output">Atomically saved or reused entry and verified scope for the tab</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /workspaces/{id}/disconnect</code></td>
+  <td data-heading="Input">Owned workspace</td>
+  <td data-heading="Output">Release the active scope for that tab</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>DELETE /environments/{id}</code></td>
+  <td data-heading="Input">Owned entry and dependency checks</td>
+  <td data-heading="Output">Forget only the owner's saved environment</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /targets/resolve</code></td>
+  <td data-heading="Input">Shared target reference</td>
+  <td data-heading="Output">Recipient's compatible environment or generic setup guidance</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /traces/search</code></td>
+  <td data-heading="Input">Scope handle, typed ID or window and structured filters</td>
+  <td data-heading="Output">Search handle, revision, grouped matches, checked counts, fetch state and opaque continuation</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /traces/open</code></td>
+  <td data-heading="Input">Scope handle, correlation ID or row ID, optional selected row</td>
+  <td data-heading="Output">Investigation handle, revision, nodes, groups, links, metrics and coverage</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /traces/continue</code></td>
+  <td data-heading="Input">Scope, handle, revision, continuation, task kind</td>
+  <td data-heading="Output">Next search page, expanded investigation or exception-check delta</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /traces/detail</code></td>
+  <td data-heading="Input">Scope, investigation, execution ID, allowed section</td>
+  <td data-heading="Output">Policy-filtered text or current step data with availability state</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /traces/report</code></td>
+  <td data-heading="Input">Scope, handle, revision and allowed dimension</td>
+  <td data-heading="Output">Aggregates over exactly that visible snapshot with denominators</td>
+</tr>
+<tr>
+  <td data-heading="Route"><code>POST /traces/export</code></td>
+  <td data-heading="Input">Scope, investigation, revision</td>
+  <td data-heading="Output">Reauthorized sanitized JSON attachment or refusal</td>
+</tr>
+</tbody>
+</table>
+<p>Return an immutable snapshot per revision. Reject stale or foreign cursors. Bind a random server-side cursor to owner, principal, session, workspace, verified target, generation, normalized query, purpose, next page or unchecked queue, and a 10-minute expiry. Cache no phrase in a cursor. Require it again for a continued phrase scan, validating against a session-bound digest. Duplicate retries of a page must not duplicate rows. Drop responses for earlier environment generations.</p>
+<p><strong>Selected fields from an open response.</strong> The following extract shows the child execution, with other nodes and request groups omitted for brevity. Durations are milliseconds. The policy version makes any future changes to inference auditable.</p>
+<pre><code class="language-json">{
+  &quot;schemaVersion&quot;: 1,
+  &quot;revision&quot;: 3,
+  &quot;correlationId&quot;: &quot;5c17be32-ec17-4747-93c2-5b98feac1384&quot;,
+  &quot;coverage&quot;: {
+    &quot;fetch&quot;: &quot;exhausted&quot;, &quot;loaded&quot;: 4, &quot;checked&quot;: 4,
+    &quot;currentSetting&quot;: &quot;all&quot;, &quot;historicalCompleteness&quot;: &quot;unknown&quot;
+  },
+  &quot;metrics&quot;: {
+    &quot;knownRequests&quot;: 3, &quot;maxDepth&quot;: 3, &quot;syncWindowMs&quot;: 270,
+    &quot;syncUnionMs&quot;: 262, &quot;exceptionRows&quot;: 3
+  },
+  &quot;selected&quot;: {
+    &quot;id&quot;: &quot;6b8921e3-39a1-4f91-a813-999c7123ffd4&quot;,
+    &quot;requestId&quot;: &quot;102ba508-7277-4955-9708-8227dab8bfd3&quot;,
+    &quot;type&quot;: &quot;ResolveRate&quot;, &quot;message&quot;: &quot;RetrieveMultiple&quot;,
+    &quot;table&quot;: &quot;productpricelevel&quot;, &quot;mode&quot;: &quot;sync&quot;, &quot;depth&quot;: 3,
+    &quot;startUtc&quot;: &quot;2026-05-12T09:42:00.090Z&quot;, &quot;durationMs&quot;: 60,
+    &quot;exception&quot;: &quot;recorded&quot;, &quot;traceText&quot;: &quot;notRequested&quot;,
+    &quot;caller&quot;: {
+      &quot;kind&quot;: &quot;inferred&quot;, &quot;policyVersion&quot;: 1, &quot;provisional&quot;: false,
+      &quot;parentId&quot;: &quot;64a198ea-39a1-4f91-a813-999c7123ffd3&quot;,
+      &quot;candidateIds&quot;: [&quot;64a198ea-39a1-4f91-a813-999c7123ffd3&quot;],
+      &quot;reasons&quot;: [&quot;SYNC&quot;, &quot;ADJACENT_DEPTH&quot;, &quot;STRICT_CONTAINMENT&quot;]
+    }
+  }
+}
+</code></pre>
+<p><strong>Failures.</strong> Use Problem Details with a safe error code, retry guidance and an independent Studio support ID. Map invalid input to 400, expired sign-in to 401, insufficient permission to 403, inaccessible or expired row to a generic 404, superseded revision to 409, expired continuation to 410 and throttling to 429. Return a partial result with an explicit warning if a later page fails transiently. Clear protected content on revoked access. Never relay an upstream exception body as an application error.</p>
+</section>
+<section id="section-08"><h2><span>08 / 10</span>Security and sharing</h2><p><strong>Authorization is the intersection of Studio policy and Dataverse access.</strong> Apply both on every read. Use customer-controlled access with the narrowest practical trace table privilege. Validate actual access with representative accounts. Never use a shared privileged identity to recover missing trace text.</p>
+<table class="two">
+<thead>
+<tr>
+  <th>Capability</th>
+  <th>Default behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Capability">Explore traces</td>
+  <td data-heading="Default behavior">Verified owner and verified environment and account plus delegated Dataverse read. Return only projected metadata and exception state.</td>
+</tr>
+<tr>
+  <td data-heading="Capability">Read exception details</td>
+  <td data-heading="Default behavior">Additional Studio detail policy plus successful delegated read. Mask sensitive patterns and limit output.</td>
+</tr>
+<tr>
+  <td data-heading="Capability">Read trace lines</td>
+  <td data-heading="Default behavior">Explicit Trace messages action with detail policy. Accept Dataverse's column restriction. A null result stays unavailable or empty.</td>
+</tr>
+<tr>
+  <td data-heading="Capability">Inspect current step or setting</td>
+  <td data-heading="Default behavior">Attempt only authorized, narrow reads. Optional denial does not break the investigation.</td>
+</tr>
+<tr>
+  <td data-heading="Capability">Export summary</td>
+  <td data-heading="Default behavior">Separate export policy. Recheck the row set and scope. Deny on visibility changes until refresh.</td>
+</tr>
+<tr>
+  <td data-heading="Capability">Edit, delete or execute</td>
+  <td data-heading="Default behavior">No route, permission request or connector operation in the viewer.</td>
+</tr>
+</tbody>
+</table>
+<h3>Controls</h3>
+<ul>
+<li>Use secure HTTP-only session cookies, suitable SameSite settings for the sign-in flow, anti-forgery checks, HTTPS, a restrictive content security policy and <code>Cache-Control: no-store</code>. Restrict framing and referrers. Use no third-party scripts on diagnostic pages. <a href="https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0">ASP.NET Core anti-forgery guidance</a></li>
+<li>Never accept an arbitrary upstream host, redirect, OData string, field list, token or continuation URL. Parse GUIDs and UTC bounds, limit string length, escape quoted literals, allowlist operations and compare returned organization IDs with verified scope.</li>
+<li>Treat plug-in output as untrusted. Render plain text, suppress automatic linkification and strip control characters except tabs and line breaks. Mask known credential and personal data patterns before display. Masking is imperfect. Keep raw bodies out of telemetry, exception logs, crash reports, caches and session replay. If policy forbids handling free text, disable scanning and detail at the server.</li>
+<li>Audit access decisions, pseudonymous customer and organization keys, action, pseudonymous principal, outcome, row-count bucket and timestamp under a restricted retention policy. Suppress HTTP paths containing IDs, query strings, diagnostic payloads and authorization headers from default instrumentation. Clear active content on idle expiry, sign-out, organization or account switch or authorization loss.</li>
+</ul>
+<h3>Two ways to hand off a case</h3>
+<p><strong>Open under the recipient's identity.</strong> Use <code>/#/target/{targetRef}/traces/{correlationGuid}/row/{traceGuid}</code>. The reference identifies a versioned cloud, customer tenant and organization. Resolve only against the recipient's own verified environments. If no exact match exists, offer generic setup without disclosing the target. Never match by display label or change the active customer automatically. Reauthenticate where necessary, verify permissions and query live. History may retain IDs. Links convey no permission and may expire.</p>
+<p><strong>Share a sanitized snapshot.</strong> Export only a version, export time, fetch and capture warnings, relative intervals, mode, depth, exception state, anonymous local aliases for requests, types and executions, and link reasons using those aliases. Exclude raw IDs, organization URL, stack traces, business values, type names and free text by default. Show a preview and record the export event. Keep the resulting file under the organization's diagnostic-data handling policy.</p>
+</section>
+<section id="section-09"><h2><span>09 / 10</span>Reporting and richer correlation</h2><h3>Reports from a bounded search</h3>
+<p>Every report carries environment, UTC range, structured filters, a flag for text filtering with the phrase omitted, rows scanned, rows matched, exception checks completed, capture warning and page status. Report on either matching rows or one expanded correlation. Keep those populations distinct. Clicking a count opens the contributing rows with the same filters and revision.</p>
+<table class="normal">
+<thead>
+<tr>
+  <th>Question</th>
+  <th>Computation</th>
+  <th>Guardrail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Question">Which plug-in appears in the most incidents?</td>
+  <td data-heading="Computation">Count distinct nonempty correlations with an exception by type, step and message. Show uncorrelated rows separately.</td>
+  <td data-heading="Guardrail">Multiple steps may report one propagated exception.</td>
+</tr>
+<tr>
+  <td data-heading="Question">Where is time spent?</td>
+  <td data-heading="Computation">Per type, table, message and mode show valid duration count, median, p95 and max. Use nearest-rank p95, <code>ceil(0.95 × n)</code> in sorted values.</td>
+  <td data-heading="Guardrail">Suppress p95 for fewer than 20 samples. Include sample size, time window and a link to the slowest case.</td>
+</tr>
+<tr>
+  <td data-heading="Question">Which paths merit review?</td>
+  <td data-heading="Computation">Distribution of observed depth and repeated type/message/table combinations across increasing depths.</td>
+  <td data-heading="Guardrail">Label as repetition. Require review before calling it recursion.</td>
+</tr>
+<tr>
+  <td data-heading="Question">How reliable is the sample?</td>
+  <td data-heading="Computation">Display loaded, checked, untimed, unknown mode, unresolved, ambiguous and distinct known request counts.</td>
+  <td data-heading="Guardrail">No environment-wide failure percentage from exception-only, incomplete or filtered trace logs.</td>
+</tr>
+</tbody>
+</table>
+<p>The pilot answers questions about visible records. Month-over-month reporting requires a separately governed source. Before adding an archive, establish retention, deletion, data residency, individual access rules, cost and the permitted field list. Prefer aggregate snapshots without text when historical performance is the only requirement.</p>
+<h3>Optional Application Insights integration</h3>
+<p>The first release borrows the investigation workflow from Application Insights. For cross-service investigation, add a separately authorized Azure Monitor provider. The built-in Power Platform export requires a Managed Environment and has a documented 24-hour delivery SLA. It cannot be a dependency for immediate diagnosis. <a href="https://learn.microsoft.com/en-us/power-platform/admin/set-up-export-application-insights">Export prerequisites and timing</a></p>
+<ol>
+<li>Configure an administrator-approved mapping from organization to resource and environment discriminator. Verify that the viewer also has delegated access to that telemetry. Keep the adapter disabled when scope cannot be proven, especially for shared resources.</li>
+<li>In a sandbox, run a controlled request and inspect <code>dependencies</code> of type <code>Plugin</code>, <code>requests</code>, <code>exceptions</code> and SDK dependencies. Check whether <code>customDimensions.correlationId</code> is populated and agrees with the native trace. Validate each supported schema and resource before enabling the join. <a href="https://learn.microsoft.com/en-us/power-platform/admin/telemetry-events-dataverse">Dataverse telemetry events</a> · <a href="https://learn.microsoft.com/en-us/dynamics365/guidance/resources/cs-dataverse-appinsights#most-failed-plugins-query">Microsoft correlation dimension example</a></li>
+<li>For a dedicated, verified resource, this diagnostic query finds telemetry candidates for the synthetic ID. In production supply typed parameters for the ID and time bounds. Use the query dialect appropriate to the resource.</li>
+</ol>
+<pre><code class="language-kusto">let correlation = guid(5c17be32-ec17-4747-93c2-5b98feac1384);
+dependencies
+| where timestamp between (datetime(2026-05-12T09:37:00Z) .. datetime(2026-05-12T09:47:00Z))
+| where type == &quot;Plugin&quot;
+| where toguid(tostring(customDimensions.correlationId)) == correlation
+| project timestamp, operation_Id, operation_ParentId, id, name, duration, success
+| order by timestamp asc
+</code></pre>
+<ol start="4">
+<li>Pivot from a matched dependency into its telemetry operation and use source-provided span IDs and parent IDs within that operation. Draw these as <strong>Recorded in telemetry</strong>. Matching a correlation associates a group. It cannot uniquely associate repeated executions. Keep unmatched or ambiguous spans in a separate lane and exclude them from native counts. Do not equate <code>operation_Id</code>, HTTP request IDs, trace <code>requestid</code> and <code>correlationid</code> without validated evidence.</li>
+<li>If plug-ins are owned by the team, add optional versioned diagnostics via <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/application-insights-ilogger">Dataverse ILogger</a>. Record a generated invocation ID, correlation ID, request ID, depth, message, step, observed stage and an explicit parent invocation ID only when a tested propagation path provides one. For controlled cross-service calls carry a validated trace context. Never forward raw business content. A <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/understand-the-data-context#parentcontext">parent execution context</a> is useful diagnostic evidence but cannot by itself identify a particular trace row.</li>
+</ol>
+<p>Only join instrumented invocation IDs with unique, scoped endpoints and a validated schema. Reject self-links, cycles and duplicate IDs. Persist the evidence source with each link. If a later system job or external operation starts a new correlation, require an explicit bridge to navigate between investigations. Timing similarity alone is insufficient.</p>
+</section>
+<section id="section-10"><h2><span>10 / 10</span>Delivery and quality gates</h2><h3>Build sequence</h3>
+<table class="normal">
+<thead>
+<tr>
+  <th>Stage</th>
+  <th>Deliverable</th>
+  <th>Exit test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Stage">0 · Prove the data</td>
+  <td data-heading="Deliverable">Two independently administered test tenants, member and guest accounts, two user roles, one instrumented test path</td>
+  <td data-heading="Exit test">Compare expected requests and observed rows. Record the actual start precision, mode, ID behavior, text access and paging. Decide whether time inference can be enabled.</td>
+</tr>
+<tr>
+  <td data-heading="Stage">1 · First vertical slice</td>
+  <td data-heading="Deliverable">Approved shell, Add environment, sign-in, discovery, automatic verification, Open, Switch account and exact correlation lookup</td>
+  <td data-heading="Exit test">Open the same UI in independently administered tenants. Confirm the active account and organization. Preserve an existing investigation when a new attempt is denied.</td>
+</tr>
+<tr>
+  <td data-heading="Stage">2 · Investigation</td>
+  <td data-heading="Deliverable">Bounded search, correlation list, Waterfall, Operation tree, Executions, inspector and refresh</td>
+  <td data-heading="Exit test">Verify the approved layout, visible exception drill-down and synchronized selection. Pass fixture and paging tests.</td>
+</tr>
+<tr>
+  <td data-heading="Stage">3 · Cross-tenant pilot</td>
+  <td data-heading="Deliverable">Reports, sanitized export, reauthorized links, accessibility, budgets, audit and support runbook</td>
+  <td data-heading="Exit test">No sensitive payload in diagnostics. A second user sees only their own permitted evidence. Approval, denial, revocation, isolation, load and failure gates pass.</td>
+</tr>
+<tr>
+  <td data-heading="Stage">4 · Optional extensions</td>
+  <td data-heading="Deliverable">Telemetry, explicit invocation links, current step browser, governed trend reports</td>
+  <td data-heading="Exit test">Prove identity mapping and source isolation before showing any cross-source links.</td>
+</tr>
+</tbody>
+</table>
+<p>Build the environment lifecycle and investigation contracts together. Use the <a href="examples/Studio-Environment-Preview.html">UI baseline</a> for interaction checks and the <a href="Dataverse-Studio.html">companion walkthrough</a> for fixture reasoning. Paste the fixture correlation <code>5c17be32-ec17-4747-93c2-5b98feac1384</code> into a fixture-backed reader, select <code>ResolveRate</code>, navigate to <code>CalculateLine</code> and <code>RepriceOrder</code>, then integrate the verified cross-tenant connector and delegated adapter. Keep the fixture reader out of production configuration.</p>
+<h3>Test matrix</h3>
+<p>The <a href="examples/trace-cases.json">contract fixtures</a> contain native-shaped fields plus a test-only <code>alias</code>. Compare unordered memberships and ordered rendering separately. All examples use synthetic data.</p>
+<table class="two">
+<thead>
+<tr>
+  <th>Test</th>
+  <th>Required result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Test"><code>fault</code></td>
+  <td data-heading="Required result">Four executions, three requests, three exception rows, inferred A → B → C. V is a peer. Window 270 ms, union 262 ms.</td>
+</tr>
+<tr>
+  <td data-heading="Test"><code>overlap</code></td>
+  <td data-heading="Required result">C has two candidates, B and X. No chosen caller. If X arrives on the last page, selection stays on C and the earlier link is withdrawn.</td>
+</tr>
+<tr>
+  <td data-heading="Test"><code>async</code></td>
+  <td data-heading="Required result">A 250 ms sync window and separate E at +30 s for 80 ms. No auto-parent. E's exception remains visible.</td>
+</tr>
+<tr>
+  <td data-heading="Test"><code>sparse</code></td>
+  <td data-heading="Required result">One D3 row, unresolved caller, missing trace text, known duration, null sync window. No fabricated earlier depths.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Shuffle, duplicate and retry</td>
+  <td data-heading="Required result">Permuting input and repeating one ID leave results unchanged. Retried work with a different ID remains visible.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Time and mode</td>
+  <td data-heading="Required result">Tied endpoints, coarse precision, negative or zero durations, unknown modes and DST transitions cannot create a false link or negative bar.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Scope</td>
+  <td data-heading="Required result">Equal GUIDs in two environments, null or zero IDs, forged cursors, stale tabs and mid-request switches cannot leak or merge records.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Account isolation</td>
+  <td data-heading="Required result">Opening the same organization under a second account reuses one saved entry. Each tab keeps its own verified identity. Failed switches preserve authorized data. Successful switches reject old reads and handles.</td>
+</tr>
+<tr>
+  <td data-heading="Test">UI baseline</td>
+  <td data-heading="Required result">Compare Contoso Production, Fabrikam Development and Northwind Sandbox. Sidebar and header agree. A guest is identifiable. Inspect reveals the selected exception on a laptop. Both themes and narrow widths keep the investigation usable.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Coverage</td>
+  <td data-heading="Required result">Exceptions-only capture, date boundary, null trace text, optional step denial, expired row and last-page failure yield distinct states.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Safety</td>
+  <td data-heading="Required result">HTML and credential-like text stay inert and masked. No configuration fields in outbound projections. No trace text, tokens or raw IDs in default export or app telemetry.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Interaction</td>
+  <td data-heading="Required result">Keyboard-only selection, narrow view, zoom, Back, local filtering and accessible table preserve the same selected ID, coverage and metrics.</td>
+</tr>
+<tr>
+  <td data-heading="Test">Resilience</td>
+  <td data-heading="Required result">Simulated 401, 403, 429, transient 5xx, out-of-order responses and cancellation respect scope, retry budgets and visibility.</td>
+</tr>
+</tbody>
+</table>
+<h3>Live validation and release</h3>
+<p><strong>Sandbox experiment.</strong> With approval for a nonproduction environment, record the prior tracing setting. Have an administrator temporarily enable All for controlled nested, sibling, failed and asynchronous calls. Capture independent test IDs and UTC timestamps. Compare execution starts and durations with known call boundaries. Repeat under Exceptions and with a non-admin reader. Test rollback and delayed arrivals. Restore and verify the original setting in a cleanup step even if tests fail. Keep only sanitized test observations.</p>
+<p><strong>Pilot targets, subject to measurement.</strong> At 10 concurrent investigators, target p95 under 2 s for the first 100 metadata hits and under 3 s for a 250-row waterfall on a warm regional connection. Measure separately from authentication and exception scanning. Target under 100 ms for local selection/filter changes at 1,000 rows. Exercise the 5,000-row limit with virtualization and a dense overlap case. Require zero incorrect definitive caller links from native rows and zero cross-scope data exposures. Test whether a support engineer can locate and explain the pricing exception in under two minutes.</p>
+<p><strong>Deployment.</strong> Run schema, unit, fixture, browser, access-control and log-redaction tests in CI. Build one versioned package. Deploy to a restricted staging slot, qualify member and guest accounts in two independent tenants, verify customer consent and disclosures, then promote to a public HTTPS host such as Azure App Service. Separate development, test and production app registrations and environment registries. Protect certificate material and session keys. Before adding replicas, share protected token and session state appropriately or require new sessions on failover.</p>
+<p><strong>Operate and roll back.</strong> Record counts and latency by operation, throttling, page interruptions, authorization denials, ambiguous links, missing timing and export actions. Alert on sustained read failures or elevated throttling. Stop watch mode first during load incidents. Disable inference independently if precision changes. Disable the telemetry adapter independently if mappings drift. Roll back the web package and clear sessions on a bad release. The viewer requires no Dataverse schema rollback.</p>
+<h3>Decisions before building</h3>
+<table class="normal">
+<thead>
+<tr>
+  <th>Decision</th>
+  <th>Proposed starting point</th>
+  <th>Revisit when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td data-heading="Decision">Hosting and trust</td>
+  <td data-heading="Proposed starting point">Hosted web, cross-tenant organizational sign-in and per-tab environment access at launch</td>
+  <td data-heading="Revisit when">Validate customer data processing terms and cloud availability. Revisit desktop for workstation-only processing or private networks.</td>
+</tr>
+<tr>
+  <td data-heading="Decision">Trace coverage</td>
+  <td data-heading="Proposed starting point">Read on demand, conservative time inference behind a precision check</td>
+  <td data-heading="Revisit when">Exact lineage or longer retention becomes essential</td>
+</tr>
+<tr>
+  <td data-heading="Decision">Sensitive evidence</td>
+  <td data-heading="Proposed starting point">Delegated access, optional restricted details, sanitized export only</td>
+  <td data-heading="Revisit when">Security approves a different diagnostic sharing policy</td>
+</tr>
+<tr>
+  <td data-heading="Decision">Reporting horizon</td>
+  <td data-heading="Proposed starting point">Current loaded search or one correlation</td>
+  <td data-heading="Revisit when">Teams need reliable long-term trends across retained telemetry</td>
+</tr>
+</tbody>
+</table>
+<p>The first useful investigation requires cross-tenant sign-in, customer consent, verified environment access and isolation from day one. Native request groups, executions and depth remain useful even when timing-based caller suggestions are disabled.</p>
+</section>
+</article>
+<footer><span>Dataverse Studio &nbsp; / &nbsp; Plug-in Trace Explorer</span><a href="#start">Back to example ↑</a></footer>
+</main></div>
+<script>
+const chapters=[...document.querySelectorAll('article>section')],jump=document.querySelector('.jump');
+jump.onchange=()=>{location.hash=jump.value};
+function track(){
+const key=chapters.filter(c=>c.getBoundingClientRect().top<innerHeight*.34).pop()?.id||'start';
+document.querySelectorAll('nav a[href^="#"]').forEach(a=>a.setAttribute('aria-current',a.hash.slice(1)===key));
+jump.value=key;
+}
+addEventListener('scroll',track,{passive:true});track();
+</script>
+</body></html>

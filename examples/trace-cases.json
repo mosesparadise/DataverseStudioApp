@@ -1,0 +1,282 @@
+{
+  "cases": [
+    {
+      "id": "fault",
+      "title": "Order pricing failure",
+      "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+      "correlationid": "5c17be32-ec17-4747-93c2-5b98feac1384",
+      "anchor": "C",
+      "rows": [
+        {
+          "alias": "V",
+          "plugintracelogid": "8a377971-39a1-4f91-a813-999c7123ffd1",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "5c17be32-ec17-4747-93c2-5b98feac1384",
+          "requestid": "260b1dd8-7277-4955-9708-8227dab8bfd1",
+          "pluginstepid": "9a813353-485a-4cd4-911a-df662178d241",
+          "typename": "ValidateOrder", "messagename": "Update", "primaryentity": "salesorder",
+          "mode": 0, "operationtype": 1, "depth": 1,
+          "performanceexecutionstarttime": "2026-05-12T09:42:00.000Z", "performanceexecutionduration": 12,
+          "createdon": "2026-05-12T09:42:00.014Z",
+          "messageblock": "Checking order status.\nOrder is editable.",
+          "exceptiondetails": null
+        },
+        {
+          "alias": "A",
+          "plugintracelogid": "7880ac92-39a1-4f91-a813-999c7123ffd2",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "5c17be32-ec17-4747-93c2-5b98feac1384",
+          "requestid": "260b1dd8-7277-4955-9708-8227dab8bfd1",
+          "pluginstepid": "392f35d8-485a-4cd4-911a-df662178d242",
+          "typename": "RepriceOrder", "messagename": "Update", "primaryentity": "salesorder",
+          "mode": 0, "operationtype": 1, "depth": 1,
+          "performanceexecutionstarttime": "2026-05-12T09:42:00.020Z", "performanceexecutionduration": 250,
+          "createdon": "2026-05-12T09:42:00.272Z",
+          "messageblock": "Repricing order.\nUpdating line 1.\nLine update failed.",
+          "exceptiondetails": "FaultException: Repricing failed during line update.\n   at RepriceOrder.Execute()"
+        },
+        {
+          "alias": "B",
+          "plugintracelogid": "64a198ea-39a1-4f91-a813-999c7123ffd3",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "5c17be32-ec17-4747-93c2-5b98feac1384",
+          "requestid": "ad5566e4-7277-4955-9708-8227dab8bfd2",
+          "pluginstepid": "ea6dcbb4-485a-4cd4-911a-df662178d243",
+          "typename": "CalculateLine", "messagename": "Update", "primaryentity": "salesorderdetail",
+          "mode": 0, "operationtype": 1, "depth": 2,
+          "performanceexecutionstarttime": "2026-05-12T09:42:00.045Z", "performanceexecutionduration": 170,
+          "createdon": "2026-05-12T09:42:00.217Z",
+          "messageblock": "Calculating unit price.\nRequesting matching price list items.\nPrice lookup failed.",
+          "exceptiondetails": "FaultException: Line calculation failed during price lookup.\n   at CalculateLine.Execute()"
+        },
+        {
+          "alias": "C",
+          "plugintracelogid": "6b8921e3-39a1-4f91-a813-999c7123ffd4",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "5c17be32-ec17-4747-93c2-5b98feac1384",
+          "requestid": "102ba508-7277-4955-9708-8227dab8bfd3",
+          "pluginstepid": "a373d343-485a-4cd4-911a-df662178d244",
+          "typename": "ResolveRate", "messagename": "RetrieveMultiple", "primaryentity": "productpricelevel",
+          "mode": 0, "operationtype": 1, "depth": 3,
+          "performanceexecutionstarttime": "2026-05-12T09:42:00.090Z", "performanceexecutionduration": 60,
+          "createdon": "2026-05-12T09:42:00.152Z",
+          "messageblock": "Applying currency filter.\nActive matches = 0.\nStopping price resolution.",
+          "exceptiondetails": "InvalidPluginExecutionException: No active price for the order currency.\n   at ResolveRate.Execute()"
+        }
+      ],
+      "expected": {
+        "syncWindowMs": 270,
+        "inferred": { "B": "A", "C": "B" },
+        "ambiguous": {},
+        "unresolved": [],
+        "async": [],
+        "exceptions": ["A", "B", "C"]
+      }
+    },
+    {
+      "id": "overlap",
+      "title": "Overlapping executions",
+      "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+      "correlationid": "cf243213-c69c-4b9a-ac78-d1547b57b713",
+      "anchor": "C",
+      "rows": [
+        {
+          "alias": "V",
+          "plugintracelogid": "257de7f1-39a1-4f91-a813-999c7123ffe1",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "cf243213-c69c-4b9a-ac78-d1547b57b713",
+          "requestid": "cb22488e-7277-4955-9708-8227dab8bfe1",
+          "pluginstepid": "9a813353-485a-4cd4-911a-df662178d241",
+          "typename": "ValidateOrder", "messagename": "Update", "primaryentity": "salesorder",
+          "mode": 0, "operationtype": 1, "depth": 1,
+          "performanceexecutionstarttime": "2026-05-12T09:43:00.000Z", "performanceexecutionduration": 12,
+          "createdon": "2026-05-12T09:43:00.014Z",
+          "messageblock": "Checking order status.\nOrder is editable.",
+          "exceptiondetails": null
+        },
+        {
+          "alias": "A",
+          "plugintracelogid": "13883ab2-39a1-4f91-a813-999c7123ffe2",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "cf243213-c69c-4b9a-ac78-d1547b57b713",
+          "requestid": "cb22488e-7277-4955-9708-8227dab8bfe1",
+          "pluginstepid": "392f35d8-485a-4cd4-911a-df662178d242",
+          "typename": "RepriceOrder", "messagename": "Update", "primaryentity": "salesorder",
+          "mode": 0, "operationtype": 1, "depth": 1,
+          "performanceexecutionstarttime": "2026-05-12T09:43:00.020Z", "performanceexecutionduration": 250,
+          "createdon": "2026-05-12T09:43:00.272Z",
+          "messageblock": "Repricing order.\nUpdating line 1.\nLine update failed.",
+          "exceptiondetails": "FaultException: Repricing failed during line update.\n   at RepriceOrder.Execute()"
+        },
+        {
+          "alias": "B",
+          "plugintracelogid": "8ee207bf-39a1-4f91-a813-999c7123ffe3",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "cf243213-c69c-4b9a-ac78-d1547b57b713",
+          "requestid": "88155947-7277-4955-9708-8227dab8bfe2",
+          "pluginstepid": "ea6dcbb4-485a-4cd4-911a-df662178d243",
+          "typename": "CalculateLine", "messagename": "Update", "primaryentity": "salesorderdetail",
+          "mode": 0, "operationtype": 1, "depth": 2,
+          "performanceexecutionstarttime": "2026-05-12T09:43:00.045Z", "performanceexecutionduration": 170,
+          "createdon": "2026-05-12T09:43:00.217Z",
+          "messageblock": "Calculating unit price.\nRequesting matching price list items.\nPrice lookup failed.",
+          "exceptiondetails": "FaultException: Line calculation failed during price lookup.\n   at CalculateLine.Execute()"
+        },
+        {
+          "alias": "X",
+          "plugintracelogid": "9ce526b7-39a1-4f91-a813-999c7123ffe5",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "cf243213-c69c-4b9a-ac78-d1547b57b713",
+          "requestid": "bd0edd50-7277-4955-9708-8227dab8bfe4",
+          "pluginstepid": "08b3a8b8-485a-4cd4-911a-df662178d245",
+          "typename": "CheckDiscount", "messagename": "Update", "primaryentity": "salesorderdetail",
+          "mode": 0, "operationtype": 1, "depth": 2,
+          "performanceexecutionstarttime": "2026-05-12T09:43:00.065Z", "performanceexecutionduration": 135,
+          "createdon": "2026-05-12T09:43:00.202Z",
+          "messageblock": "Checking discount eligibility.\nNo discount applies.",
+          "exceptiondetails": null
+        },
+        {
+          "alias": "C",
+          "plugintracelogid": "fc27cfaf-39a1-4f91-a813-999c7123ffe4",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "cf243213-c69c-4b9a-ac78-d1547b57b713",
+          "requestid": "dea08a60-7277-4955-9708-8227dab8bfe3",
+          "pluginstepid": "a373d343-485a-4cd4-911a-df662178d244",
+          "typename": "ResolveRate", "messagename": "RetrieveMultiple", "primaryentity": "productpricelevel",
+          "mode": 0, "operationtype": 1, "depth": 3,
+          "performanceexecutionstarttime": "2026-05-12T09:43:00.090Z", "performanceexecutionduration": 60,
+          "createdon": "2026-05-12T09:43:00.152Z",
+          "messageblock": "Applying currency filter.\nActive matches = 0.\nStopping price resolution.",
+          "exceptiondetails": "InvalidPluginExecutionException: No active price for the order currency.\n   at ResolveRate.Execute()"
+        }
+      ],
+      "expected": {
+        "syncWindowMs": 270,
+        "inferred": { "B": "A", "X": "A" },
+        "ambiguous": { "C": ["B", "X"] },
+        "unresolved": [],
+        "async": [],
+        "exceptions": ["A", "B", "C"]
+      }
+    },
+    {
+      "id": "async",
+      "title": "Account onboarding",
+      "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+      "correlationid": "4bca00fd-554e-45f4-9c0c-97ce99921728",
+      "anchor": "E",
+      "rows": [
+        {
+          "alias": "A",
+          "plugintracelogid": "32ede17b-39a1-4f91-a813-999c7123ffa1",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "4bca00fd-554e-45f4-9c0c-97ce99921728",
+          "requestid": "22cc229a-7277-4955-9708-8227dab8bfa1",
+          "pluginstepid": "7ff3d3eb-485a-4cd4-911a-df662178d246",
+          "typename": "OnboardAccount", "messagename": "Create", "primaryentity": "account",
+          "mode": 0, "operationtype": 1, "depth": 1,
+          "performanceexecutionstarttime": "2026-05-12T09:44:00.000Z", "performanceexecutionduration": 220,
+          "createdon": "2026-05-12T09:44:00.222Z",
+          "messageblock": "Creating primary contact.\nPrimary contact created.",
+          "exceptiondetails": null
+        },
+        {
+          "alias": "B",
+          "plugintracelogid": "943af307-39a1-4f91-a813-999c7123ffa2",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "4bca00fd-554e-45f4-9c0c-97ce99921728",
+          "requestid": "2578d2ce-7277-4955-9708-8227dab8bfa2",
+          "pluginstepid": "f53b2f72-485a-4cd4-911a-df662178d247",
+          "typename": "CreateWelcomeTask", "messagename": "Create", "primaryentity": "contact",
+          "mode": 0, "operationtype": 1, "depth": 2,
+          "performanceexecutionstarttime": "2026-05-12T09:44:00.020Z", "performanceexecutionduration": 130,
+          "createdon": "2026-05-12T09:44:00.152Z",
+          "messageblock": "Creating follow-up task.\nTask created.",
+          "exceptiondetails": null
+        },
+        {
+          "alias": "C",
+          "plugintracelogid": "b1406941-39a1-4f91-a813-999c7123ffa3",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "4bca00fd-554e-45f4-9c0c-97ce99921728",
+          "requestid": "25bec758-7277-4955-9708-8227dab8bfa3",
+          "pluginstepid": "1dfe2c65-485a-4cd4-911a-df662178d248",
+          "typename": "AssignOwner", "messagename": "Create", "primaryentity": "task",
+          "mode": 0, "operationtype": 1, "depth": 3,
+          "performanceexecutionstarttime": "2026-05-12T09:44:00.045Z", "performanceexecutionduration": 60,
+          "createdon": "2026-05-12T09:44:00.107Z",
+          "messageblock": "Assigning task to account team.\nOwner assigned.",
+          "exceptiondetails": null
+        },
+        {
+          "alias": "D",
+          "plugintracelogid": "33239f72-39a1-4f91-a813-999c7123ffa4",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "4bca00fd-554e-45f4-9c0c-97ce99921728",
+          "requestid": "22cc229a-7277-4955-9708-8227dab8bfa1",
+          "pluginstepid": "d77a2754-485a-4cd4-911a-df662178d249",
+          "typename": "AuditAccount", "messagename": "Create", "primaryentity": "account",
+          "mode": 0, "operationtype": 1, "depth": 1,
+          "performanceexecutionstarttime": "2026-05-12T09:44:00.230Z", "performanceexecutionduration": 20,
+          "createdon": "2026-05-12T09:44:00.252Z",
+          "messageblock": "Account creation recorded.",
+          "exceptiondetails": null
+        },
+        {
+          "alias": "E",
+          "plugintracelogid": "8121344b-39a1-4f91-a813-999c7123ffa5",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "4bca00fd-554e-45f4-9c0c-97ce99921728",
+          "requestid": "7662355e-7277-4955-9708-8227dab8bfa4",
+          "pluginstepid": "fd17e29d-485a-4cd4-911a-df662178d250",
+          "typename": "SendWelcome", "messagename": "Create", "primaryentity": "account",
+          "mode": 1, "operationtype": 1, "depth": 1,
+          "performanceexecutionstarttime": "2026-05-12T09:44:30.000Z", "performanceexecutionduration": 80,
+          "createdon": "2026-05-12T09:44:30.082Z",
+          "messageblock": "Sending welcome notification.\nGateway timed out.",
+          "exceptiondetails": "TimeoutException: Notification gateway did not respond.\n   at SendWelcome.Execute()"
+        }
+      ],
+      "expected": {
+        "syncWindowMs": 250,
+        "inferred": { "B": "A", "C": "B" },
+        "ambiguous": {},
+        "unresolved": [],
+        "async": ["E"],
+        "exceptions": ["E"]
+      }
+    },
+    {
+      "id": "sparse",
+      "title": "Missing callers",
+      "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+      "correlationid": "8fce2987-c78b-4f6b-b6ad-b859ced29573",
+      "anchor": "C",
+      "rows": [
+        {
+          "alias": "C",
+          "plugintracelogid": "a4d74ae3-39a1-4f91-a813-999c7123ffb4",
+          "organizationid": "71b76a1a-0182-48d1-aa54-6601126adf16",
+          "correlationid": "8fce2987-c78b-4f6b-b6ad-b859ced29573",
+          "requestid": "5da00393-7277-4955-9708-8227dab8bfb3",
+          "pluginstepid": "a373d343-485a-4cd4-911a-df662178d244",
+          "typename": "ResolveRate", "messagename": "RetrieveMultiple", "primaryentity": "productpricelevel",
+          "mode": 0, "operationtype": 1, "depth": 3,
+          "performanceexecutionstarttime": null, "performanceexecutionduration": 60,
+          "createdon": "2026-05-12T09:45:00.152Z",
+          "messageblock": null,
+          "exceptiondetails": "InvalidPluginExecutionException: No active price for the order currency.\n   at ResolveRate.Execute()"
+        }
+      ],
+      "expected": {
+        "syncWindowMs": null,
+        "inferred": {},
+        "ambiguous": {},
+        "unresolved": ["C"],
+        "async": [],
+        "exceptions": ["C"]
+      }
+    }
+  ]
+}

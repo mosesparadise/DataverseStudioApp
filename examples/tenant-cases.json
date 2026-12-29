@@ -1,0 +1,53 @@
+{
+  "description": "Synthetic only. Copy the named trace case for each binding, replacing organizationid on case and rows, then set C.messageblock to the binding sentinel. Scope is supplied by the test host.",
+  "source": "trace-cases.json",
+  "caseId": "fault",
+  "anchor": "C",
+  "cloud": "Commercial",
+  "bindings": [
+    {
+      "tenantLabel": "Northwind",
+      "resourceTenantId": "f636e50a-76c8-4aad-9cd4-424eba35ccad",
+      "organizationId": "71b76a1a-0182-48d1-aa54-6601126adf16",
+      "displayName": "Sales Test",
+      "savedEnvironmentId": "northwind-sales-test",
+      "identity": "Alex Support",
+      "tenantObjectId": "e290b450-a953-4775-ad64-cff23713abd1",
+      "accountType": "member",
+      "workspace": "tab-a",
+      "capabilities": [
+        "Trace.Read",
+        "Trace.Classify",
+        "Trace.Detail"
+      ],
+      "sentinel": "Northwind detail only",
+      "expected": {
+        "rows": 4,
+        "requests": 3,
+        "exceptions": 3,
+        "visibleMessage": "Northwind detail only"
+      }
+    },
+    {
+      "tenantLabel": "Fabrikam",
+      "resourceTenantId": "723fec2a-394f-4a69-b0cf-0f25848c49d0",
+      "organizationId": "3d981d1d-13d1-4450-9bb2-50bd3b437d06",
+      "displayName": "Sales Test",
+      "savedEnvironmentId": "fabrikam-sales-test",
+      "identity": "Alex Support",
+      "tenantObjectId": "c3b6ee02-c11f-4cf7-9260-266623a36ef7",
+      "accountType": "guest",
+      "workspace": "tab-b",
+      "capabilities": [
+        "Trace.Read"
+      ],
+      "sentinel": "Fabrikam restricted detail",
+      "expected": {
+        "rows": 4,
+        "requests": 3,
+        "exceptions": null,
+        "visibleMessage": null
+      }
+    }
+  ]
+}
