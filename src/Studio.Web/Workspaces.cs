@@ -28,7 +28,9 @@ internal sealed record Card(Guid Id, Guid TenantId, Guid OrganizationId, string 
 
 internal sealed class BrowserSession(DateTimeOffset expires)
 {
-    public DateTimeOffset Expires { get; } = expires;
+    public DateTimeOffset Expires => Owner == null && AnonymousUntil.HasValue ? AnonymousUntil.Value : expires;
+    public DateTimeOffset? AnonymousUntil { get; set; }
+    public System.Net.IPAddress? AnonymousSource { get; init; }
     public string Id { get; set; } = Handles.New();
     public string Csrf { get; set; } = Handles.New();
     public Identity? Owner { get; set; }
@@ -43,6 +45,7 @@ internal sealed class BrowserSession(DateTimeOffset expires)
 internal sealed class Workspace(BrowserSession browser, Guid id)
 {
     public BrowserSession Browser { get; } = browser;
+    public DateTimeOffset LastUsed { get; set; }
     public Guid Id { get; } = id;
     public Identity Owner => Browser.Owner ?? throw StudioError.SignIn();
     public SignInFlow? Flow { get; set; }

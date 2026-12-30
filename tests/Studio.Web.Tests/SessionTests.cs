@@ -141,6 +141,60 @@ public sealed class SessionTests : IDisposable
         Assert.Equal(status, Assert.Throws<StudioError>(action).Status);
 
     [Fact]
+    public void Pending_sign_ins_are_bounded_per_peer_and_do_not_displace_signed_in_users()
+    {
+        var signedIn = SignIn(_owner);
+        var active = Attach(signedIn);
+        for (var i = 0; i < StudioSessions.AnonymousPerAddress; i++)
+        {
+            var visitor = _sessions.Resolve(Request(Guid.NewGuid()), bootstrap: true);
+            _sessions.Begin(visitor, null);
+        }
+        var extra = Request(Guid.NewGuid());
+        extra.Request.Headers["X-Forwarded-For"] = "192.0.2.30";
+        Reject(429, () => _sessions.Resolve(extra, bootstrap: true));
+        var otherPeer = Request(Guid.NewGuid());
+        otherPeer.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("192.0.2.31");
+        Assert.Null(_sessions.Resolve(otherPeer, bootstrap: true).Browser.Owner);
+        Assert.Equal(_owner, OpenTab(signedIn).Owner);
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Null(_sessions.Resolve(extra, bootstrap: true).Browser.Owner);
+        Assert.False(active.Revoked.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void Signed_in_session_exposes_a_decreasing_lifetime_without_renewal()
+    {
+        var signedIn = SignIn(_owner);
+        long Remaining() => JsonSerializer.SerializeToElement(_sessions.Describe(signedIn))
+            .GetProperty("expiresInMs").GetInt64();
+        Assert.Equal(3_600_000L, Remaining());
+        _clock.Advance(TimeSpan.FromMinutes(59));
+        Assert.Equal(60_000L, Remaining());
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Reject(401, () => _sessions.Describe(signedIn));
+    }
+
+    [Fact]
+    public void Tab_pressure_reclaims_an_idle_tab_without_dropping_a_login_or_active_scope()
+    {
+        var first = SignIn(_owner);
+        var active = Attach(first);
+        var pending = OpenTab(first);
+        var flow = _sessions.Begin(pending, new BeginRequest(_account.TenantId));
+        var abandoned = OpenTab(first);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        for (var i = 3; i < 32; i++) OpenTab(first);
+        var replacement = OpenTab(first);
+        Assert.Equal(32, first.Browser.Tabs.Count);
+        Assert.False(first.Browser.Tabs.ContainsKey(abandoned.Id));
+        Assert.Same(flow, pending.Flow);
+        Assert.False(active.Revoked.IsCancellationRequested);
+        Assert.Same(replacement, first.Browser.Tabs[replacement.Id]);
+        Reject(401, () => _sessions.Describe(abandoned));
+    }
+
+    [Fact]
     public void Owner_and_connector_must_use_distinct_registrations_and_credentials()
     {
         var owner = new Registration(Guid.NewGuid(), _ownerCertificate, "/owner");

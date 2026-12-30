@@ -11,6 +11,9 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
     public const string Cookie = "__Host-studio";
     private readonly Lock gate = new();
     private readonly Dictionary<string, BrowserSession> sessions = [];
+    private const int OwnerLimit = 1024;
+    private const int AnonymousLimit = 256;
+    internal const int AnonymousPerAddress = 16;
     private DateTimeOffset Now => clock.GetUtcNow();
     private static readonly CookieOptions CookieOptions = new()
     { Secure = true, HttpOnly = true, SameSite = SameSiteMode.None, Path = "/", IsEssential = true };
@@ -52,6 +55,40 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
         return null;
     }
 
+    // Bound unauthenticated state separately. Use the transport peer only, never a
+    // forwarded header supplied by a caller. Only idle landing pages are replaceable.
+    private BrowserSession AdmitAnonymous(HttpContext context)
+    {
+        var now = Now;
+        var peer = context.Connection.RemoteIpAddress;
+        if (peer?.IsIPv4MappedToIPv6 == true) peer = peer.MapToIPv4();
+        var pending = sessions.Values.Where(s => s.Owner == null).ToArray();
+        var samePeer = pending.Where(s => Equals(s.AnonymousSource, peer)).ToArray();
+        var full = samePeer.Length >= AnonymousPerAddress ? samePeer :
+            pending.Length >= AnonymousLimit ? pending : null;
+        if (full != null)
+        {
+            var idle = full.Where(s => s.Expires <= now || s.Tabs.Values.All(t => t.Flow == null || t.Flow.Expires <= now))
+                .MinBy(s => s.Expires);
+            if (idle == null) throw new StudioError(429, "busy", "Sign-in capacity reached. Try again later.");
+            End(idle);
+        }
+        return new BrowserSession(now.AddHours(1)) { AnonymousSource = peer, AnonymousUntil = now.AddMinutes(10) };
+    }
+
+    private void MakeTabRoom(BrowserSession browser)
+    {
+        if (browser.Tabs.Count < 32) return;
+        foreach (var tab in browser.Tabs.Values) Expire(tab);
+        var cutoff = Now.AddMinutes(-10);
+        var idle = browser.Tabs.Values
+            .Where(t => t.Flow == null && t.Application == null && (t.Active == null || t.LastUsed <= cutoff))
+            .OrderBy(t => t.Active != null).ThenBy(t => t.LastUsed).FirstOrDefault();
+        if (idle == null) throw new StudioError(429, "tab_limit", "Disconnect an unused tab and try again.");
+        idle.Close();
+        browser.Tabs.Remove(idle.Id);
+    }
+
     public Workspace Resolve(HttpContext context, bool bootstrap = false, bool anonymous = false)
     {
         var headers = context.Request.Headers;
@@ -63,8 +100,7 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
             if (browser == null)
             {
                 if (!bootstrap) throw StudioError.SignIn();
-                if (sessions.Count >= 1024) throw new StudioError(429, "busy", "Try again later.");
-                browser = new BrowserSession(Now.AddHours(1));
+                browser = AdmitAnonymous(context);
                 sessions.Add(browser.Id, browser);
                 context.Response.Cookies.Append(Cookie, browser.Id, CookieOptions);
             }
@@ -75,10 +111,11 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
             if (!browser.Tabs.TryGetValue(id, out var tab))
             {
                 if (!bootstrap) throw StudioError.Changed();
-                if (browser.Tabs.Count >= 32) throw new StudioError(429, "tab_limit", "Sign out to reset open tabs.");
+                MakeTabRoom(browser);
                 browser.Tabs.Add(id, tab = new(browser, id));
             }
             Expire(tab);
+            tab.LastUsed = Now;
             return tab;
         }
     }
@@ -124,6 +161,7 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
             {
                 configured = settings.Configured,
                 authenticated = owner != null,
+                expiresInMs = Math.Max(0L, (long)(browser.Expires - Now).TotalMilliseconds),
                 csrf = browser.Csrf,
                 owner = owner == null ? null : new { owner.Name, owner.TenantId, owner.ObjectId },
                 applications = Options(owner),
@@ -149,6 +187,7 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
             if (request == null)
             {
                 if (tab.Browser.Owner != null) throw StudioError.Changed();
+                tab.Browser.AnonymousUntil = Now.AddMinutes(10);
             }
             else if (request.Id is { } id)
             {
@@ -205,6 +244,8 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
             var browser = flow.Tab.Browser;
             if (flow.TenantId != null || !flow.Redeemed || browser.Owner != null || Find(context) != browser)
                 throw StudioError.Changed();
+            if (sessions.Values.Count(s => s.Owner != null && s.Expires > Now) >= OwnerLimit)
+                throw new StudioError(429, "busy", "Signed-in capacity reached. Try again later.");
             End(browser);
             var replacement = new BrowserSession(Now.AddHours(1)) { Owner = owner };
             sessions.Add(replacement.Id, replacement);
