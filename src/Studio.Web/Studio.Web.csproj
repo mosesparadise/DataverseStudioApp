@@ -23,8 +23,10 @@
     <Target Name="PublishClient" AfterTargets="ComputeFilesToPublish">
         <!-- Keep publishing isolated from the editor's running Vite process and node_modules. -->
         <PropertyGroup>
-            <ClientStage>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)client</ClientStage>
+            <ClientStage>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'client'))</ClientStage>
         </PropertyGroup>
+        <!-- Mirror these inputs on every publish so removed files cannot survive in the Vite staging tree. -->
+        <RemoveDir Directories="$(ClientStage)src;$(ClientStage)public"/>
         <ItemGroup>
             <ClientConfig Include="$(ClientDir)/package*.json;$(ClientDir)/tsconfig.json;$(ClientDir)/index.html"/>
             <ClientSource Include="$(ClientDir)/src/**/*"/>
