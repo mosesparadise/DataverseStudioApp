@@ -1,21 +1,58 @@
 # Dataverse Studio | Plug-in Trace Explorer
 
-**Product and implementation design · Proposal 1.0 · Dataverse Online**
+**[Developer guide · Build, test and run Studio](docs/Developer-Guide.md)**
 
-Start with a failed save. See the plug-ins that ran for that correlation, the requests they handled, their execution depth and time, and the exceptions they recorded. Follow a possible caller, see the evidence for that link and share a reproducible investigation.
+Start from a clean checkout, verify the app without a Dataverse account, run focused tests and check a published package.
 
-**Release direction.** Launch Dataverse Studio as a public web alternative to XrmToolBox. Use [the revised Studio prototype](examples/Studio-Environment-Preview.html) as the UI baseline. A user adds an environment once, switches accounts directly on its card and opens a verified workspace in each tab. Support independent customer tenants, member accounts and invited guests from the first live pilot. Keep Dataverse read-only. No plug-in changes or Azure Monitor resource are prerequisites.
+## Live development application
 
-[Open the Studio UI baseline](examples/Studio-Environment-Preview.html) · [Companion design walkthrough with fixtures](Dataverse-Studio.html) · [Inspect the four synthetic cases](examples/trace-cases.json)
+**[Run the application](docs/Live-Setup.md)** · [Live SDD specification](specs/004-live-workspace/spec.md) · [Implementation plan](specs/004-live-workspace/plan.md) · [Delivery record](specs/004-live-workspace/tasks.md)
 
-### Release 1 documents
+**[Application access](docs/Live-Setup.md#application-access)** · [Feature 005](specs/005-application-access/spec.md) · [Implementation](specs/005-application-access/plan.md) · [Qualification](specs/005-application-access/live-validation.md)
 
-[Browse the requirements, design and feature specifications](docs/Review.html) or open the editable sources below. The Markdown documents define the behavior to implement. The [UI baseline](examples/Studio-Environment-Preview.html) defines the screen layout, interaction patterns and vocabulary. The companion walkthrough uses separate investigation fixtures for explaining the correlation engine.
+The first .NET 10 and React implementation connects directly to commercial Dataverse through a server-side connector. Sign in to Studio, select a customer directory and Microsoft account, verify an organization and open Trace Explorer. No connection or authentication profiles are required. All Dataverse calls are read-only. Trace text and exception classification require an explicit tenant policy.
 
-- [Product requirements](docs/Product-Requirements.md) define public release scope, priorities, quality targets and acceptance scenarios.
-- [Technical design](docs/Technical-Design.md) maps the requirements to the architecture, correlation rules, API contracts and tests.
-- [Feature 001](specs/001-correlation-investigation/spec.md) specifies the first end-to-end investigation, [cross-tenant isolation tests](examples/tenant-cases.json) and the proposed spec-driven workflow.
-- [Feature 002 · Environments and cross-tenant access](specs/002-connection-profiles/spec.md) specifies onboarding, delegated consent, automatic verification, opening an environment and switching accounts.
+On a local Development host you can also choose **Direct application** or **Assigned application**. A service principal can read traces for an interactive user even when the organization is absent from personal discovery. One environment card supports all three methods. The application feature defaults off on hosted builds pending independent tenant and operational validation.
+
+On a configured Windows workstation run these commands from the repository root.
+
+```powershell
+npm --prefix src/Studio.Client ci
+npm --prefix src/Studio.Client run build
+dotnet run --project src/Studio.Web
+```
+
+Open [https://localhost:7243](https://localhost:7243). For a new workstation, see [development registration, permissions and troubleshooting](docs/Live-Setup.md). Run `dotnet test DataverseStudio.slnx -c Release` and `npm --prefix src/Studio.Client test` for the offline automated checks. Live qualification in two customer directories is still pending.
+
+## Build checks and release packages
+
+[Studio CI](.github/workflows/studio.yml) runs on pull requests into `main`, pushes to `main`, version tags, manual runs and weekly checks. Windows and Linux runners build and test the .NET solution, React client and offline prototype without Dataverse credentials. NuGet and npm audits block high or critical advisories. CodeQL checks C#, JavaScript/TypeScript and the Actions workflows. Review the code scanning results before merging.
+
+Successful runs except the weekly scan publish a **dataverse-studio-<commit>** artifact for 14 days. Extract the artifact, verify `DataverseStudio.zip` against the included SHA-256 checksum and unpack the ZIP. The framework-dependent package contains the server, compiled client and [setup guide](docs/Live-Setup.md). Use the .NET 10 ASP.NET Core runtime and configure the host separately. Pull request packages are for review only.
+
+Pushing a tag such as `v1.0.0` also creates a **draft** GitHub Release with the checked package and checksum. Tag a reviewed commit from `main`, inspect the draft and publish it manually. CI does not deploy the application or change Entra or Dataverse configuration.
+
+## Offline v4 design reference
+
+**[Open Dataverse Studio v4](Dataverse-Studio-v4.html)** · [Five-minute tour and build guide](prototype/README.md) · [Read the design and all three specifications](docs/Review.html)
+
+Open the single HTML file in a modern browser. It contains 5,612 synthetic correlation groups and 24,417 plug-in executions across eight environments in four tenants. The prototype runs locally. Identity, consent, organization discovery and access checks are simulations. It does not contact Microsoft or modify Dataverse.
+
+**Start with a failed save.** In Contoso Production select **Inspect → Events** to find the missing postal code at +614 ms. Select **Compare** to see how the 920 ms failed update differs from the 388 ms successful baseline for the same account. The [Scenario library](Dataverse-Studio-v4.html#/library) includes retries, recursion, repeated queries, timeouts and missing evidence.
+
+### Product and delivery documents
+
+The Markdown files below define the hosted release. The v4 prototype is the interaction reference. The hosted product will be a public, read-only web alternative to XrmToolBox with delegated cross-tenant sign-in from the first pilot. One environment card can hold multiple account choices. Every live read requires verification of the selected organization and account.
+
+- [Product requirements](docs/Product-Requirements.md) cover P01–P52, Q01–Q09 and AT01–AT40.
+- [Technical design](docs/Technical-Design.md) covers the application boundary, authorization, graph construction, data contracts, comparison and verification.
+- [Feature 001 · Correlation and investigation](specs/001-correlation-investigation/spec.md) covers search, reconstruction, evidence, metrics and reporting.
+- [Feature 002 · Environments and cross-tenant access](specs/002-connection-profiles/spec.md) covers discovery, consent, account switching, access checks and configuration.
+- [Feature 003 · Investigation workspace](specs/003-investigation-workspace/spec.md) covers saved searches, timed events, comparable runs, guided practice and acceptance tests.
+
+[Four trace fixtures](examples/trace-cases.json) · [Tenant fixtures](examples/tenant-cases.json) · [Earlier working prototype](Dataverse-Studio-Prototype.html) · [Earlier environment preview](examples/Studio-Environment-Preview.html) · [Original design walkthrough](Dataverse-Studio.html)
+
+The following engineering overview explains the initial hosted design. Use the linked requirements and feature specifications for the current contracts and release gates.
 
 ## 01 · The investigation
 
@@ -42,7 +79,7 @@ Try the other fixtures. **Overlapping executions** adds a second possible depth-
 | --- | --- |
 | Cross-tenant sign-in, consent and discovery, one Environments list, per-tab account switching, trace-setting indicator, time and ID search | Team policy management and shared environment directories |
 | Correlation groups, Waterfall, Operation tree, Executions and a synchronized inspector | Application Insights and System Jobs overlays, optional instrumented links |
-| Session-scoped reports, reauthorized links and a sanitized JSON summary | Historical trends, saved team investigations, approved archival |
+| Private saved views, comparable runs, session-scoped reports, reauthorized links and a sanitized JSON summary | Historical trends, saved team investigations, approved archival |
 | First-party module registry, read-only connectors and export policy | New metadata, operations and reporting modules with their own permissions |
 
 Editing registrations, enabling tracing, deleting logs, replaying calls and running arbitrary queries all stay outside the viewer. A later write-capable module should have an independent authorization policy, an explicit environment check, a preview of changes and an audit trail.
@@ -51,15 +88,17 @@ Editing registrations, enabling tracing, deleting logs, replaying calls and runn
 
 ### Studio shell
 
-Follow the [approved UI baseline](examples/Studio-Environment-Preview.html). Keep the dark navigation rail, light and dark content themes, compact type, teal selection cues, grouped navigation and persistent environment switcher. Reserve red for observed exceptions and actionable errors. Show production risk through a labeled badge. Back every color cue with text, a shape or an accessible label.
+Follow the [approved UI baseline](Dataverse-Studio-v4.html). Keep the dark navigation rail, light and dark content themes, compact type, teal selection cues, grouped navigation and persistent environment switcher. Reserve red for observed exceptions and actionable errors. Show production risk through a labeled badge. Back every color cue with text, a shape or an accessible label.
 
-- **Observability** contains Overview, Trace Explorer and Analytics. Overview and Analytics use only permitted counts and evidence already loaded for the current scope. **Workspace** contains Investigations, Environments and Settings. Investigations holds authorized references for this session and rechecks access on reopen. Keep Quick find and keyboard navigation available. Surface only implemented actions allowed by the current capabilities.
+- **Observability** contains Overview, Trace Explorer, Analytics and Compare. Reports keep the active execution filters. Compare aligns compatible investigations in the same account and environment.
+- **Workspace** contains Investigations, Saved views and Environments. Use the Account button or the environment card to change identities. Settings and Quick find are always available.
+- **Learning** opens the offline Scenario library. Its 15 guided investigations, 61-group incident and four native fixtures use synthetic data. The hosted build keeps customer activity separate from demo content.
 - Show customer, environment, active Microsoft account and guest status together in the header. Keep the sidebar synchronized with the same verified target. Make the tenant and organization IDs available to distinguish identical labels. Keep the Studio owner distinct from the account reading Dataverse.
 - Trace Explorer places four measures above the search bar. Use **Correlation groups**, **Observed executions**, **Groups with exceptions** and **P95 execution duration** for the loaded search sample. Show coverage and exclusions, restrict exception counts by permission and suppress p95 below 20 valid durations. The selected correlation has its own counts.
 
 ### Environments
 
-[Try the offline example](examples/Studio-Environment-Preview.html). From **Environments**, choose **Add environment**, select Northwind Sandbox and choose Alex Morgan as a guest. Open it, then use **Switch account** on the card. Sam Davis demonstrates denied trace access. Riley Lee demonstrates a customer member. The sample picker simulates discovery and identity in a fixed catalog.
+[Try the offline example](Dataverse-Studio-v4.html). From **Environments**, choose **Add environment**, select Northwind and choose Alex Morgan as a guest. Select Sandbox and confirm opening it. Use **Switch account** in the header or **Accounts** on the card. Sam Davis demonstrates denied trace access. Riley Lee demonstrates a customer member. The sample picker simulates discovery and identity in a fixed catalog.
 
 1. **Add environment.** Choose the customer directory and sign in with Microsoft as a member or invited guest. Follow that customer's consent policy. After any administrator handoff, the original user retries sign-in. Discover eligible environments under the chosen identity and select one.
 2. **Verify automatically.** Check the resource tenant, account, trusted origins, organization, Dataverse user and trace read access. Show the outcome and next action. A denied read or cancellation leaves the previous authorized workspace unchanged.
@@ -415,7 +454,7 @@ Only join instrumented invocation IDs with unique, scoped endpoints and a valida
 | 3 · Cross-tenant pilot | Reports, sanitized export, reauthorized links, accessibility, budgets, audit and support runbook | No sensitive payload in diagnostics. A second user sees only their own permitted evidence. Approval, denial, revocation, isolation, load and failure gates pass. |
 | 4 · Optional extensions | Telemetry, explicit invocation links, current step browser, governed trend reports | Prove identity mapping and source isolation before showing any cross-source links. |
 
-Build the environment lifecycle and investigation contracts together. Use the [UI baseline](examples/Studio-Environment-Preview.html) for interaction checks and the [companion walkthrough](Dataverse-Studio.html) for fixture reasoning. Paste the fixture correlation `5c17be32-ec17-4747-93c2-5b98feac1384` into a fixture-backed reader, select `ResolveRate`, navigate to `CalculateLine` and `RepriceOrder`, then integrate the verified cross-tenant connector and delegated adapter. Keep the fixture reader out of production configuration.
+Build the environment lifecycle and investigation contracts together. Use the [UI baseline](Dataverse-Studio-v4.html) for interaction checks and the [companion walkthrough](Dataverse-Studio.html) for fixture reasoning. Paste the fixture correlation `5c17be32-ec17-4747-93c2-5b98feac1384` into a fixture-backed reader, select `ResolveRate`, navigate to `CalculateLine` and `RepriceOrder`, then integrate the verified cross-tenant connector and delegated adapter. Keep the fixture reader out of production configuration.
 
 ### Test matrix
 

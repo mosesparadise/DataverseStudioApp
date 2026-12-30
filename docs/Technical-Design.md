@@ -1,9 +1,9 @@
 # Dataverse Studio technical design
 
-**Plug-in Trace Explorer, release 1.0**  
+**Plug-in Trace Explorer · Release 1.0 architecture · v4 interface**
 Proposed implementation for engineering, security, testing and operations. This document specifies planned behavior. It contains no live environment measurements.
 
-[Approved UI baseline](../examples/Studio-Environment-Preview.html) · [Product requirements](Product-Requirements.md) · [Feature 001](../specs/001-correlation-investigation/spec.md) · [Feature 002](../specs/002-connection-profiles/spec.md) · [Synthetic test data](../examples/trace-cases.json)
+[Dataverse Studio v4](../Dataverse-Studio-v4.html) · [Product requirements](Product-Requirements.md) · [Feature 001](../specs/001-correlation-investigation/spec.md) · [Feature 002](../specs/002-connection-profiles/spec.md) · [Feature 003](../specs/003-investigation-workspace/spec.md) · [Synthetic test data](../examples/trace-cases.json)
 
 ## 1. Architecture and constraints
 
@@ -11,7 +11,19 @@ Use a **modular ASP.NET Core 10 web application** with a React and TypeScript cl
 
 The first deployable build serves independent Microsoft Entra customers from one public service. A consultant may keep a home organization and several customer organizations open concurrently. Every live read belongs to exactly one connected identity in one customer tenant and one Dataverse organization. The initial proposal covers Dataverse Online in the commercial cloud. There is no persistent trace database, mandatory plug-in change or Application Insights dependency.
 
-**Design contract.** The [revised Studio preview](../examples/Studio-Environment-Preview.html) governs visual hierarchy, control names and interactions. Build the application shell and investigation surfaces in React. Keep the sample data, simulated sign-in, browser storage and local import/export code in the offline example. The live application uses the server contracts in sections 2 and 6. The shared interface is specified in section 7.
+**Design contract.** [Dataverse Studio v4](../Dataverse-Studio-v4.html) is the interaction reference. The hosted implementation uses the server contracts in sections 2 and 6. The shared interface is specified in section 7. The design iteration and the public release number are independent.
+
+### Offline reference and hosted implementation
+
+| Concern | Offline v4 | Hosted release 1.0 |
+| --- | --- | --- |
+| Build | [Portable HTML builder](../prototype/build.mjs) bundles local CSS, JavaScript and fixtures. Run `node prototype/build.mjs` and `node --test prototype/test/*.mjs` from the repository root. | ASP.NET Core and React with generated API contracts. Exclude the fixture reader, mock account selectors, privilege simulation and raw file loaders from deployment. |
+| Data | 5,612 starting correlations and 24,417 executions in eight synthetic environments across four tenants. The 14-day archive, generated activity and guided cases use a sample clock. Local imports replace a separate in-memory dataset. | Explicit authenticated reads from exactly one organization. Default recent window 15 minutes. No historical mirror. Current access and upstream availability bound every query. |
+| Identity | One synthetic owner. Browser and tab state simulate remembered choices, account switching, approval, denial and revocation. All fixtures are accessible to the person controlling the file. | Private owner metadata, authenticated tenant-local accounts and policy checks per request. The server issues and revokes all workspace grants. |
+| Persistence | Local preferences, display aliases, account choices, sample progress, notes and explicitly saved searches. A local reset clears this demo's stored data. | Protected application store for environment metadata, identity hints and allowed structured view preferences. No persistent diagnostic content or trace search values in browser storage. |
+| Handoff | Local import of JSON up to 32 MB and 20,000 rows, raw diagnostic JSON, metadata CSV, sanitized summary and a distinct environment configuration format. | Recipient verification for links, policy-approved sanitized summary and optional reviewed environment configuration only. No raw trace downloads or diagnostic file import. |
+
+The offline UI illustrates scope changes. Browser filtering of bundled fixtures cannot provide tenant isolation for a hosted application. Run live tests separately from local regression suites.
 
 ```text
 Browser
@@ -64,16 +76,30 @@ Reconsider desktop if an approved backend cannot reach the organizations, if tra
 | Proposed project | Responsibility and boundary |
 | --- | --- |
 | `Studio.Correlation` | Immutable domain types, grouping, interval math, candidate rules, summaries. No HTTP, UI, session, storage or Dataverse dependencies. |
-| `Studio.Traces` | Application handlers for search, open, continue, refresh, inspect, report and export. Owns interfaces for the reader, policy, session store, audit and clock. References Correlation. |
+| `Studio.Traces` | Application handlers for search, open, continue, refresh, inspect, compare, save structured views, report and export. Owns interfaces for the reader, policy, session store, audit and clock. References Correlation. |
 | `Studio.Dataverse` | Implements reader and capability probes with typed, allowlisted GET requests and streaming JSON. Maps source DTOs before returning. References application interfaces. |
-| `Studio.Environments` | Saves verified organizations, coordinates scoped Microsoft sign-in and consent, performs discovery and checks, and opens one immutable account and target context per tab. |
+| `Studio.Environments` | Owns private cards, aliases, favorites, account hints, capability testing, configuration validation and activity summaries. Saves verified organizations, coordinates scoped Microsoft sign-in and consent, performs discovery and checks, and opens one immutable account and target context per tab. |
 | `Studio.Web` | Composition root, Microsoft.Identity.Web, OIDC schemes, target registry, authorization, validation, cookies, problem responses, rate control and static files. |
-| `studio-client` | Shell, Environments, accessible correlation list, Waterfall, Operation tree, Executions, inspector and reports. Consumes generated API types and server evidence. |
+| `studio-client` | Shell, Environments, accessible correlation list, Waterfall, Operation tree, Executions, inspector, comparison, saved views and reports. Consumes generated API types and server evidence. |
 | `tests` | Domain, adapter, contract, UI, performance and authorized sandbox suites. A separate test host supplies the fixture reader. |
 
 Expose a build-time module registration containing key, route, title, required capabilities and read/write classification. The shell supplies immutable environment context, cancellation, routing and audit hooks. Register only the Trace Explorer read module. A new module must define its own server policies. A hidden menu item is never an authorization check.
 
 ## 2. Identity, access and isolation
+
+### Feature 005 implementation
+
+The [application access design](../specs/005-application-access/plan.md) extends the delegated flow below. Studio always authenticates the human first. Application setup is available only after authentication. The browser supplies either a single credential for verification or an opaque saved option. A verified application can serve a person who has no personal discovery entry. Customer Entra and Dataverse configuration remains external to Studio.
+
+| Component | Runtime responsibility |
+| --- | --- |
+| `ApplicationEndpoints`, `ApplicationConnections` | Gate JSON upload by session, tab, origin and CSRF. Validate the commercial origin, acquire a dedicated token and match organization, tenant, API pair and effective user. Authorize before the metadata probe. Recheck the receipt at confirmation. |
+| `ApplicationTokens`, `ApplicationSigners` | Isolate MSAL state per attempt. Accept one secret, PFX or approved signing alias. A fresh test cannot borrow a warm token. Release signers on expiry, cancellation, replacement or logout. |
+| `ApplicationStore` | Keep versioned grants, assignments, administrative audit and protected references in a single-host SQLite database. Stage material outside the session lock. Publish on confirmation, compensate a failed card update and retire abandoned vault material. |
+| `ApplicationAdministration` | Prove the active delegated user’s System Administrator role on the target. Check direct and team roles. Bound manager rights to the Studio owner, environment, application and ceiling. Compare revisions on changes. |
+| `ApplicationSessions`, `Traces` | Intersect caller and customer limits, invalidate changed scopes, link cancellation to the active tab and reauthorize before returning results. Discard obsolete snapshots when a new selection starts. |
+
+The setup guide documents [configuration, offboarding and rollback](Live-Setup.md#application-access). Single-process revocation and controlled tests are the development boundary. Public hosting, workload identity rollout and operational checks remain subject to the [qualification record](../specs/005-application-access/live-validation.md).
 
 ### Saved environments and per-tab access
 
@@ -85,12 +111,22 @@ A saved environment is the only user-managed access record. The Studio owner, th
 | Customer policy | Cloud, resource tenant ID, policy revision, blocked status and capability limits. | Server-controlled restrictions over conservative defaults. A new supported tenant can begin onboarding without a pre-created entry. First use grants no customer administration rights. |
 | Environment flow | Random ID, owner session, tab ID, expected generation, intent, tenant, optional pinned target and expected principal, candidate handles, protected transaction state, expiry and policy revision. | Short-lived server state. Isolate candidate credentials from the active workspace. Clear on cancellation, rejection, expiry, sign-out or consumption. |
 | Verified target | Cloud, resource tenant ID, organization GUID, optional Power Platform environment ID, resource and API origins, risk classification, version and random `targetRef`. | Server-maintained from trusted discovery and verification. Unique active binding per cloud, tenant and organization. Display labels may collide. No public enumeration. Retire old references on rebinding. |
-| Saved environment | Random `savedEnvironmentId`, owner key, cloud, resource tenant ID, organization GUID, trusted target reference, last verified tenant-local identity hint, last opened UTC and revision. | One private row per owner and organization in its tenant. Keep a protected identifier and minimal display hint. No password, token, trace, permission grant or user-managed account name. |
+| Saved environment | Random `savedEnvironmentId`, owner key, cloud, resource tenant ID, organization GUID, trusted target reference, private alias, favorite flag, last verified account reference, last opened UTC and revision. | One private row per owner and organization in its tenant. Changes to preferences never change the pinned target. No password, token, trace, permission grant or user-managed account name. |
+| Account hint | Owner-scoped environment key, tenant-local principal key, protected minimal display hint and last verified time. | Deduplicate under that card. Remembering an account authorizes no operation. Keep no credentials. Prefer the active tab's verified identity to any hint. |
+| Saved view | Private namespace defined below, opaque view ID, name, versioned criteria, sort, favorite, default and revision. | Unique optional default per namespace. No result handles or signal of another principal's views, including counts. |
 | Active workspace | Opaque workspace ID, owner session, saved environment ID, cloud, resource tenant, target version, verified tenant-local object ID, Dataverse user ID, capabilities, policy revision and generation. | A snapshot of the account actually verified for this tab. Never resolve active identity through a mutable last-used hint. |
 
 Use an application-owned relational store with an enforced unique key `(ownerKey, cloud, resourceTenantId, organizationId)`. Use an owner-scoped foreign key for the workspace's saved environment and a corresponding tenant and organization constraint on the trusted target. Apply owner filters to every lookup, join, edit, dependency query and deletion. Encrypt metadata at rest. A saved environment is created only by a successful Open. Expired access can leave the private card visible with a Reconnect action.
 
 **Concurrency.** Concurrent first opens for the same key converge on a single row using an atomic insert or update. Update the hint only from a successful commit. The last successful commit wins for display on future opens. Hint revisions do not invalidate another tab. Use separate target and policy versions for access control. Never mutate the tenant or organization in place. On origin drift, suspend the target and require rediscovery and confirmation. A changed organization requires Add environment. Retire obsolete shared references.
+
+### Card preferences and account controls
+
+Use a distinct preferences revision for alias and favorite edits. Show the discovery label and verified host even when an alias is present. Filter private card metadata by label, tenant, permitted account hint and hostname. Do not initiate discovery or trace reads while typing. Sort favorites first, then use a stable label and key order. A missing or expired account prompts the user. Never automatically choose the next identity.
+
+- **Test** is an explicit, isolated capability probe. Reuse the current target validation and minimal metadata check under the intended account. Report organization, identity, metadata result, applicable detail policy, capture setting and observation time. If text usability has not been observed under a permitted request, return unknown. Do not fetch diagnostic bodies to determine permission. Test returns neither credentials nor an Open receipt. Its result cannot replace the normal verification.
+- **Sign out of account** invalidates the indicated owner's active account binding to this environment, ends affected workspace generations and releases unreferenced cache entries. Keep the hint marked as requiring sign-in. **Forget account** also removes the hint, its saved views and any reference to it as last used after impact review. Preserve other principals and the environment. **Studio sign-out** terminates the Studio session across tabs.
+- **Activity log** is an owner-private presentation of environment actions. Keep it separate from operational and security audit streams. Display only permitted targets, UTC, action, outcome and a minimal account label. Exclude query values, access tokens, trace IDs, notes and diagnostics. Remove personal activity references on forget. The offline log keeps the 50 most recent entries. Set a live retention and deletion policy before enabling the feature.
 
 ### Public sign-in and application registrations
 
@@ -122,7 +158,7 @@ Register exact HTTPS callback and sign-out URLs. Disable implicit flows and publ
 
 **Atomic transition.** Keep a candidate flow separate from the current authorized view. Permit only one current flow per workspace. Starting a new one supersedes the old transaction. The server binds a one-use Open receipt to the flow, owner, session, tab, generation, verified principal, target, versions and risk. Expire the receipt after two minutes or at the earlier flow expiry. Production and Unknown require an explicit action naming that target and account. A changed target, grant or classification invalidates the receipt.
 
-After successful checks, compare the expected generation and revocation state and commit the saved entry, refreshed hint and new workspace generation together. Invalidate the previous generation synchronously. Cancel old requests, clear search, selection, scoped history, detail text, timers, reports, exports and continuations. Drop stale replies at both server and client. Cancellation or failed verification discards only the candidate. Purge the existing workspace too if it lost access. Section 6 defines the request and conflict handling.
+After successful checks, compare the expected generation and revocation state and commit the saved entry, refreshed hint and new workspace generation together. Invalidate the previous generation synchronously. Cancel old requests, clear search, selection, scoped history, detail text, event rows, comparison handles, scoped view lists, private drafts, timers, reports, exports and continuations. Drop stale replies at both server and client. Cancellation or failed verification discards only the candidate. Purge the existing workspace too if it lost access. Section 6 defines the request and conflict handling.
 
 ### Consent and customer approval
 
@@ -191,7 +227,7 @@ Effective access is the intersection of a valid Studio owner session, the tab’
 | One account loses environment access | Stop that principal's work on the affected organization across tabs and sessions. Drop snapshots, cursors, previews, queued responses and pending exports. Keep unrelated scopes valid. Do not infer a tenant-wide revocation from a single 403. |
 | Customer or platform disables the connector for a directory | On a verified block bump its policy revision and invalidate dependent handles, pending challenges and token partitions across replicas. Refuse new access until permitted and verified again. A customer administrator can withdraw grants or restrict the enterprise application in Entra. |
 | Disconnect this tab | Invalidate the workspace generation, cancel this tab's outstanding flows and purge its results. Retain the saved entry and leave other tabs alone. |
-| Forget environment | Show the affected workspaces across this owner's sessions. Require explicit confirmation against a fresh impact check. Revoke dependent workspaces and pending flows before deleting the saved entry and account hint. Evict unreferenced credentials. Never delete a global target referenced by another owner. |
+| Forget environment | Show the affected workspaces across this owner's sessions. Require explicit confirmation against a fresh impact check. Revoke dependent workspaces and pending flows before deleting the saved entry, account hints, saved views and private activity references. Evict unreferenced credentials. Never delete a global target referenced by another owner. |
 | Forget customer | Apply the same confirmed operation across this owner's environments, candidate flows and cache partitions for the selected resource tenant. No changes to other owners, Entra grants or Dataverse roles. |
 | Studio owner session lost | Invalidate every tab and delegated partition in that session, across resource tenants. Saved environments survive ordinary sign-out. Account deletion purges owned metadata under the published retention policy. |
 
@@ -215,6 +251,14 @@ Use the [Plug-in Trace Log Web API entity](https://learn.microsoft.com/en-us/pow
 | `exceptiondetails`, `messageblock` | Restricted detail projections only. Keep raw text outside the domain model and snapshot. Store classification state only after an authorized check. |
 
 Never select `configuration`, `secureconfiguration` or `profile`. The SDK [execution context](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.iexecutioncontext?view=dataverse-sdk-latest) includes information absent from native trace rows. In particular, `OperationId` represents a related system job. An execution cannot be joined to a job, business record, user action or historical stage by assuming that such a column is present.
+
+### Captured context and event evidence
+
+Keep optional context separate from the native DTO. Permit a source adapter to supply a provenance label, capture time where known, captured assembly version, business reference, customer label, record identifier, initiating principal and job identifier. Each value must be linked to the authorized execution or correlation. Preserve an unavailable field as unknown. A current registration lookup cannot supply a historical assembly version. Never parse arbitrary trace text into claimed identities, authoritative record links or an event clock.
+
+An event carries its source execution key, source sequence, measured offset in milliseconds from that execution's start or a trusted absolute source timestamp, severity and permitted message. Stable order uses measured time and then source sequence. Show the offset only when supplied or when both timestamps are comparable. Keep missing or invalid offsets out of the timed plot. The selected event does not alter execution duration, exception classification or inferred callers. Hide unavailable evidence and explain why. Access to text-bearing events requires Detail and an authorized source. Do not transfer hidden fields for client-side suppression, search suggestions, report groupings or comparison labels.
+
+In the reference sample, the execution starts before the address dependency. HTTP 422 appears at +614 ms relative to `ValidateAddress`. A native trace with the same words but no reliable timestamp has only trace lines. The hosted release can ship with the Events empty state until an independently authorized source is present.
 
 ### Keys and state
 
@@ -260,6 +304,10 @@ Prefer: odata.maxpagesize=100
 ```
 
 Use [OData filtering](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/filter-rows) with exact matches for message, table, type, step and mode and range comparisons for depth and duration. Omit inactive filters. Return matched rows grouped by investigation key, ordered by latest match and stable key. Match counts refer only to loaded matches.
+
+**Filter granularity.** Evaluate all execution predicates against one authorized row, including its own classification, duration, depth and captured version. Intersect matching row IDs before grouping by correlation. Apply genuine group predicates such as evidence coverage to those groups. A business reference may identify a group only when its source explicitly assigns it there. Do not satisfy several execution predicates using different siblings. If an enabled adapter supports a predicate outside M, evaluate it on the bounded authorized projection, track checked, unknown and remaining counts and continue on the original cursor. Never request fictional native fields. Disable an unsupported filter with a reason. Distinguish metadata-only permissions, source coverage, historical uncertainty and partial pages.
+
+Within the six-execution address failure, `NormaliseContact` is depth 2. A minimum-depth-3 search naming it must exclude that row, even though `ValidateAddress` is at depth 3. Searching for the latter contributes one row to the search metrics. Expanding it loads six contextual records without changing that denominator.
 
 | Input | Read plan |
 | --- | --- |
@@ -374,6 +422,18 @@ In `fault`, the precise child C uses [90, 150] ms. The B interval [45, 215] ms e
 | Duration report | Partition by type, message, table and mode. Use all valid durations. Median averages the middle pair for even samples. At n ≥ 20 use the one-based rank `ceil(0.95 × n)` for p95. |
 | Repetition | Within a correlation group by type, step, message and table. Highlight repeated instances at increasing observed depths as a diagnostic lead. Do not classify recursion automatically. |
 
+### Comparing investigations
+
+The comparison is a read-only projection over two immutable investigation revisions. It never modifies their grouping, caller estimates, historical versions or the source search population. Display the two selected cases and direction explicitly.
+
+1. **Validate scope.** Resolve both handles again against the same Owner, Scope, generation, policy and current grants. Require distinct correlation IDs. Reject a singleton, a stale revision or scope mismatch. A second tab or a different principal cannot supply a comparison side. Check both sides again before sending the projection.
+2. **Select candidates.** Identify each root operation from consistent observed top-level request evidence. Require equal root message **and** primary table, equal known root mode and compatible evidence coverage. Exclude conflicting or missing root identity. An equally unknown native capture history may be compared only as observed data with the same limitations displayed. Do not present partial or exception-only data as a full run. Retain both scope labels and warn about unavailable evidence. Offer a clear empty state instead of matching by message alone.
+3. **Align calls.** Partition by full plug-in type, message, table and mode. Within each side assign occurrence ordinals in deterministic execution order from section 5. Join the two partitions by tuple and ordinal, preserving unmatched rows on both sides. Never pair by short type name or collapse repeated calls. Show when repeated instances are paired by order only. Keep depth, step and captured version as side-by-side evidence rather than using version to exclude a change. Mark unknown identity, uncertain ordering and incomplete counterparts explicitly.
+4. **Calculate differences.** Use `comparisonMs − baselineMs` for a comparable timed pair and `100 × differenceMs / baselineMs` only for a positive baseline. Never coerce null to zero. An extra row on either side has a presence label and no numeric delta. Report differing known captured versions independently of timing. Do not infer a release regression from two samples.
+5. **Render.** Anchor each side to its own first measured execution and use a common elapsed scale for the two waterfalls. Apply the same scale on zoom. Place untimed calls in the table without bars. Compute each observed sync window from its own intervals and label any total span including async activity separately. Linked row selection navigates to the precise source execution under the same authorization. The table remains usable without color, hover or a wide viewport.
+
+Build indexes once, sort calls deterministically, then join by key. The sort costs O(n log n) and the projection uses O(n) additional memory for n loaded executions. Both input snapshots count toward section 4 limits. Do not fetch the whole environment to populate a selector. Page through eligible authorized candidates and fully open a candidate before final validation. Do not silently switch either side after refresh.
+
 ## 6. API and state transitions
 
 Publish versioned same-origin routes under `/api/v1` with an OpenAPI contract and generated client types. Use JSON request bodies for sensitive queries. Only the application calls Dataverse, exclusively with authorized GET operations. Resolve opaque target references and all service origins server-side. Requests that read an existing snapshot include `scopeHandle`, `handle` and `revision`. Never accept caller-supplied arbitrary data sets, URLs or native queries.
@@ -389,6 +449,10 @@ Publish versioned same-origin routes under `/api/v1` with an OpenAPI contract an
 | `POST /traces/detail` | Visible row ID and allowed section | One masked field or current step metadata, availability and clipping state. |
 | `POST /traces/report` | Approved dimension and measure | Groups, values, exclusions, denominator and opaque contributor references for the active revision. |
 | `POST /traces/export` | Preview or download, preview token for download | Policy-approved preview and short-lived token, or freshly validated JSON attachment. |
+| `POST /traces/compare` | Scope handle and two distinct investigation handle/revision pairs named baseline and comparison. | Immutable comparison rows, independent coverage and timing, match basis and per-side references. Incompatible operations return a validation result without any foreign row data. |
+| `POST /saved-views/list` | Current scope handle and generation. | Active private view definitions with revision, default and favorite flags. No records or contributor handles. |
+| `POST /saved-views` | Scope, display name, schema version, validated filter set, sort and flags. For updates supply opaque ID and expected revision. | Store an authorized structured definition and return the current revision. Enforce one default transactionally. |
+| `DELETE /saved-views/{id}` | Owned ID, active scope and expected revision. | Remove the view and any default pointer atomically. Do not silently assign another default. |
 
 ### Environment workflow API
 
@@ -408,6 +472,47 @@ The server derives ownership from the session. Mutations require anti-forgery va
 | `POST /removal-previews` | Accept an owned saved environment or a resource tenant the owner uses. Return only that owner's affected entries and workspace counts, with a one-use impact receipt bound to the set and revisions. |
 | `DELETE /environments/{id}` | Require explicit confirmation, impact receipt and entry revision in request headers. Recheck the impact and invalidate affected sessions and flows. Forget only this owner's saved target. |
 | `POST /customers/forget` | Require the tenant-scoped impact receipt and explicit confirmation. Remove the owner's affected targets and hints, end corresponding work and evict affected credentials. |
+| `PATCH /environments/{id}/preferences` | Accept private alias, favorite flag and expected revision only. Reject a target, principal or access change. |
+| `POST /environments/{id}/test` | Validate the owned target and account choice. Reuse an authorized scope or verify a separate intent without opening it. Return per-check state and observation time. |
+| `POST /environments/{id}/account-actions` | Require an owner-bound account hint reference, intent to sign out or forget, affected-context confirmation and revision. Invalidate dependent bindings. |
+| `GET /environments/activity` | Return recent allowed action summaries for this owner within the approved retention budget. Omit diagnostic content and other owners. |
+| `POST /environments/{id}/template` | Optional. Require owner and configuration-sharing policy. Return an allowlisted document after explicit review of the tenant and origin fields. |
+
+The server must use distinct typed request and response contracts for template metadata and trace summaries. Applying a view uses `POST /traces/search` with freshly validated criteria. A view ID grants no read, compare or export rights. Apply the same anti-forgery, scope, optimistic concurrency and retry checks to preference writes as to environment changes. An inaccessible preference ID yields a generic unavailable result.
+
+### Environment configuration format
+
+The v4 format contains only the following fields. This example has a fictional organization and directory. Reuse a template to prepare a target for verification, never to restore a session.
+
+```json
+{
+  "kind": "dataverse-studio-environment",
+  "schemaVersion": 4,
+  "name": "Example test",
+  "environmentUrl": "https://example.crm.dynamics.com",
+  "tenantId": "9be957c1-867b-4154-b7df-b764c18a4311"
+}
+```
+
+Read a bounded file locally. The demo accepts a legacy v3 tenant slug only when it matches the exact catalog host. Always emit v4 with the catalog tenant GUID. For hosted imports accept only the approved schema with a tenant GUID, normalized nonempty labels, a valid tenant hint and an allowed HTTPS origin without user information, path, query, port overrides or fragment. Reject malformed inputs. Never copy unspecified fields into state. Generate the output afresh rather than serializing a saved environment or account. The prototype resolves only sample catalog pairs and can save a reviewed card without sign-in. For live use, require fresh discovery and successful Open before saving a new target. The server accepts the tenant GUID as routing input. A supplied origin can only narrow the verified list. Never call an imported endpoint.
+
+### Private views and investigation references
+
+```text
+PreferenceOwner = (studioOwner, savedEnvironmentId, Scope,
+                   connectedTenantPrincipal, dataverseUser)
+SavedView       = (PreferenceOwner, viewId, schemaVersion, name,
+                   acceptedCriteria, sort, favorite, isDefault, revision)
+Selection       = (Owner, handle, revision, investigationKey, executionKey)
+```
+
+`PreferenceOwner` survives a verified reconnection to the same account. `Owner` from section 3 changes when the tab generation changes. Resolve the former from the latter on the server. Never trust a caller-supplied user, environment label or email. A local import in the prototype has its own dataset namespace. It cannot supply a live preference owner.
+
+- Accept a trimmed, case-insensitively unique name of 1–80 characters and up to 30 definitions per namespace. Enforce a unique filtered index for the optional default. Moving the default and clearing the previous flag form one transaction. Fail conflicting edits with 409 and offer reload. Purge on Forget account, environment, customer or owner under the deletion policy.
+- Preserve the selected lookup mode, relative duration or exact zoned custom bounds, outcome, sync/async mode, message, table, source, version, coverage, range of depths, duration threshold, permitted type and step criteria and ordering. Normalize types explicitly. A relative interval advances against the new clock, while fixed bounds retain their instants. Never serialize the UI object, subset IDs, report contributors, disabled fields, rows, owner credentials or cursors. Reject an unknown schema until migration is available.
+- Local v4 can persist a nonempty query only with explicit consent. In the hosted service, exclude free text, phrases, sensitive identifiers and raw trace values. Explain unsupported criteria before saving. If omitted criteria would broaden a search, offer an explicit choice to save the remaining fields or cancel. Validate the retained definition against current grants at apply time. If a criterion is unavailable, show the problem and wait for the user to revise the view. Do not substitute an unrestricted predicate.
+- Explicit links, saved investigation selections and user actions take precedence over the default. Restore a valid default on an ordinary environment open. Otherwise start with 15 minutes. An auto-applied view must never authorize a previously hidden field or change accounts. Clear stale selection, page and report subset before executing a view.
+- Reopen a scoped investigation reference by exact execution key on a fresh authorized result. Do not silently redirect an unavailable anchor. Preserve hosted bookmarks only within the permitted session. Local notes in the offline reference must be partitioned with their owning environment, account or dataset. Enforce ownership for lookup, mutation, deletion, badge counts and command search.
 
 **Transitions.** The client renders the server's next action. It cannot pass an account claim as proof of identity.
 
@@ -486,6 +591,7 @@ Response extract after exception checks in the synthetic precision profile. For 
 - **Refresh.** Stage a new read separately. Keep the prior authorized version labeled stale during a transient failure. Never union generations. On a successful replacement, retain the selected row by ID, or show it as unavailable if the fresh read confirms removal. If visibility is still undetermined, offer a scoped row check. Do not silently replace it.
 - **Watch.** Only while the page and correlation are active, start another refresh after 15 seconds without overlapping previous work. End after five minutes. Pause for throttling, stop on switch or sign-out and enforce the same read budgets as manual refresh.
 - **Permission change.** On detected grant loss, clear the affected snapshots, pending output, client memory and detail text. Revalidate source access before disclosing cached evidence to a new operation. Treat role changes between reads as a real risk. Already delivered content cannot be remotely recalled.
+- **Compare.** Stamp both inputs and the resulting view with the generation, policy version and pair of revisions. Clear cached pairs on switch, grant loss, refresh, source replacement or expiry. A late response from either side cannot replace a new pair. Revalidate selection and both original revisions before drilling into a side.
 
 ### Failure contract
 
@@ -502,18 +608,18 @@ Return sanitized Problem Details with `status`, `code`, user-safe `title`, indep
 
 ## 7. Client behavior and reporting
 
-Implement the [UI baseline](../examples/Studio-Environment-Preview.html) with one shell store. Derive the sidebar, header, active environment card, action permissions and investigation heading from one verified workspace snapshot. Use a separate pending flow state for dialogs. Render neither the candidate nor the saved hint as the active account. The Open response replaces the shell and clears protected view state in a single client update.
+Implement the [v4 UI baseline](../Dataverse-Studio-v4.html) with one shell store. Derive the sidebar, header, active environment card, action permissions and investigation heading from one verified workspace snapshot. Use a separate pending flow state for dialogs. Render neither the candidate nor the saved hint as the active account. The Open response replaces the shell and clears protected view state in a single client update.
 
 Key the investigation reducer by workspace ID, saved environment ID, generation, active handle, revision and selected execution ID. Store view mode, expanded groups, highlights, zoom, focus, list position and inspector tab separately. On scope or selection changes cancel outstanding requests and compare response keys before rendering data. Reject mismatched responses even if the trace IDs coincide.
 
 ### Visual and interaction contract
 
-Use the prototype's compact system type, dark navigation rail, neutral panels, restrained teal selection cues, light and dark themes, and monospace identifiers. Start desktop layout with a 218 px rail, a sticky 63 px header, a 296 px group list and a flexible investigation pane. Treat these as reference dimensions. Allow text zoom and localization to change sizing. Reserve red for observed exceptions or errors, provide text for risk and state, and ensure focus is visible in both themes.
+Use the prototype's compact system type, dark navigation rail, neutral panels, restrained teal selection cues, light and dark themes, and monospace identifiers. Start desktop layout with a 218 px rail, a sticky header sized to its two-line account details, a 296 px group list and a flexible investigation pane. Treat these as reference dimensions. Allow text zoom and localization to change sizing. Reserve red for observed exceptions or errors, provide text for risk and state, and ensure focus is visible in both themes.
 
 | Component | Behavior and state source |
 | --- | --- |
-| Studio shell | Observability contains Overview, Trace Explorer and Analytics. Workspace contains Investigations, Environments and Settings. Quick find searches permitted routes and already authorized results in the active workspace. Reset search on scope changes. |
-| Environment picker and cards | Render the active customer, environment, connected account and guest indicator where known. Expose the exact tenant ID, verified URL and risk label. Display inactive hints as Last used. Keep capture, freshness and group counts scoped to their permitted observation. No background trace reads for inactive cards. |
+| Studio shell | Observability includes Overview, Trace Explorer, Analytics and Compare. Workspace includes Investigations, Saved views and Environments. Keep Settings reachable. The reference adds Scenario library for offline learning. Quick find searches only authorized routes and results. Purge suggestions on scope change. |
+| Environment and Account | Render two adjacent controls from a single active binding. Show PROD or Unknown in text on risk targets. Provide account and guest status, tenant ID and verified host. Cards distinguish current and last-used identities, alias and favorite. Searching does not initiate reads. Activity log and Test are separate from opening a target. |
 | Add and account dialogs | Provide empty-state Add environment, selector and card entry points. Show the target customer before Microsoft sign-in. Render approval, interaction required, empty discovery, automatic verification, ready, denied and expired states. Support Cancel, Choose another account, Reconnect, Open environment and explicit production or unknown confirmation. Restore focus to the invoking control on cancel. |
 | Summary strip | Use four search-revision metrics in the preview order. Count distinct real correlations, matched row IDs, distinct known correlations with checked exceptions, and p95 of valid matched execution durations. Show uncorrelated and unchecked coverage separately. Suppress classified counts without permission. Label mixed modes and insufficient samples. Draw sparklines only with meaningful scoped data. |
 | Secondary views | Overview and Analytics project permitted reports. Investigations stores in-memory references tied to the active scope and reauthorizes on reopen. Settings changes theme and row density. The demo's access toggles, privileged examples and local persistence cannot override server policy. |
@@ -522,18 +628,21 @@ Use the prototype's compact system type, dark navigation rail, neutral panels, r
 
 | Surface | Rendering and interaction |
 | --- | --- |
-| Search and correlation list | One search field with explicit GUID type, time, outcome and Filters above the split view. Use the 15-minute live default. Display match counts, capture and coverage. Opening a result issues a fresh correlation read. Back restores selection and scroll only while the same scope remains authorized. |
+| Search and correlation list | One search field with explicit GUID type, time, outcome and Filters with a Saved views action above the split view. Use the 15-minute live default. Display match counts, capture and coverage. Opening a result issues a fresh correlation read. Back restores selection and scroll only while the same scope remains authorized. |
 | Waterfall | Place bars against a shared mode axis using start offset and end. A zero-width marker gets an accessible numeric label. Provide zoom, independent async scale, unplaced rows and explicit original time units. Never use bar width to calculate duration. |
 | Operation tree | Group by observed request ID and actual depth. Show missing levels, unsupported parents and alternatives. Use dotted and explicitly labeled inferred edges. Keyboard navigation expands the selected branch. Grouping by depth preserves the selected execution. |
-| Inspector | **Inspect** expands the path, selects the recorded exception, opens Exception, scrolls the inspector into view below the sticky header and moves keyboard focus to it. Render Trace messages, Exception, Context and Evidence when applicable. Fetch authorized details on demand. Show timing and optional current registration in Context. Escape output, support local find and restrict next or previous to checked exceptions. |
+| Inspector | **Inspect** expands the path, selects the recorded exception, opens Exception, scrolls the inspector into view below the sticky header and moves keyboard focus to it. Render Trace messages, Exception, Events, Context and Evidence when applicable. Fetch authorized details on demand. Show timing and optional current registration in Context. Escape output, support local find and restrict next or previous to checked exceptions. |
 | Executions | Provide every row with sortable fields, relationship text and keyboard selection. For large sets combine virtualization with a paged alternative accessible to screen readers. Avoid color-only status and focus loss. |
 | Reports | Group by the requested allowed dimension on the referenced search matches or investigation revision. Return exclusion counts and known denominators. Keep contributor keys in server state. A drill-down validates the same handle and revision. |
+| Compare | The header action starts with the selected investigation. Provide an explicit baseline, eligible selector, aligned times, signed differences, version changes, missing rows and a nonvisual equivalent. A comparison cannot overwrite the original search's metrics. |
+| Saved views | Provide accessible save, apply, favorite, default and delete actions in the active namespace. Show any scope-limited or unsupported criterion. Reapply against fresh authorized data. |
+| Scenario library | Offline-only guide catalog backed by synthetic identifiers. Search guide text and filter by sample environment. Require the standard access workflow on crossing environments. Isolate native imports and never enumerate them as guides. |
 
 Show the synchronous window with interval coverage and mode. Never describe it as user latency. Show partial warnings in the header, report, link explanation and export. At 19 valid samples hide p95. At 20 values from 1 to 20 ms show p95 of 19 ms and median 10.5 ms. Never aggregate rows added by investigation expansion into the original search population.
 
 **Responsive behavior.** Test 1366 × 768 and 1440 × 950 desktop layouts against the preview. At tablet widths collapse the rail and reflow search controls. At 390 × 844 and 320 CSS pixels, keep the target and account discoverable, stack the summary cards and let users move from list to detail and back without losing focus or position. Contain horizontal scrolling inside the timeline and provide an equivalent table. Use an accessible dialog focus loop, Escape to cancel and a live region for verification, scope changes and failures. Validate 200% zoom, keyboard-only navigation, reduced motion and both themes.
 
-**Reference cases.** Use the preview's enhanced Update account sample to verify interaction and the ValidateAddress exception at depth 3. Use the separate [trace fixtures](../examples/trace-cases.json) for timing and native grouping truth, and the [tenant fixtures](../examples/tenant-cases.json) for colliding IDs. Demo telemetry, local JSON exports, saved browser notes, the 24-hour default and the local-only data notice are intentionally outside the live implementation.
+**Reference cases.** Use the enhanced Update account sample and its `ValidateAddress` exception at depth 3. Compare the healthy 388 ms run (2.4.0) with the failing 920 ms run (2.4.1). With the healthy run as baseline the observed span increases by 532 ms. Keep the +614 ms address event relative to the selected execution. Use the [trace fixtures](../examples/trace-cases.json) for native timing and grouping, and the [tenant fixtures](../examples/tenant-cases.json) for colliding IDs. These examples cannot qualify the live connector.
 
 ## 8. Security, sharing and operations
 
@@ -546,6 +655,8 @@ Show the synchronous window with interval coverage and mode. Never describe it a
 | Untrusted trace content | Render text nodes only. Remove control characters except line breaks and tabs. Apply an approved masking policy for credentials and personal data before release. Masking is imperfect. Disable text processing where prohibited. |
 | Data leakage through counts | Require Detail for every phrase-derived result and count. Classify can expose only permitted exception presence. Recompute reports when grants change. |
 | Shared links and attachments | Treat URLs as sensitive. Verify recipient access independently. Preview an allowlisted export and refuse a changed scope, grant, membership or revision before download. |
+| Shared computer, stale saved view or switched account | Partition titles, notes, views, default choice and recently opened records. Never replay another principal's saved values through Back or Quick find. Trigger reauthorization before revealing active evidence. |
+| Imported configuration | Treat the file as untrusted metadata. Keep tenant and host visible for review. Require discovery and verification. Exclude identities, privileges, telemetry and secrets from the format. |
 | Writes or expansion of permissions | Strict adapter operation allowlist, dedicated read-only module registration and integration test asserting all upstream requests are approved GETs. |
 
 **Deep link.** Use `/#/target/{targetRef}/traces/{correlationId}/row/{rowId}` or `/#/target/{targetRef}/row/{rowId}` for a singleton. The random, non-secret reference maps to one immutable cloud, resource tenant, verified organization and target version. Never recycle it. Resolve only against the recipient's own matching environment. A missing match, retired reference or unknown target gives the same generic setup option with no target details. Never fall back to a matching name or the active tab. Confirm the target and account and repeat the authorized Open flow before reading. The reference carries no permissions. Exclude private entry IDs and account hints, session handles, phrases and text. Browser history can retain the identifiers.
@@ -564,11 +675,13 @@ Show the synchronous window with interval coverage and mode. Never describe it a
 | --- | --- | --- |
 | 001. Correlated investigation | Tenant-scoped synthetic rows and a test-only reader | Open the pricing example, inspect the evidence, navigate caller alternatives and handle late pages deterministically. |
 | 002. [Environments and cross-tenant access](../specs/002-connection-profiles/spec.md) | Two independent test tenants, publisher registrations, saved environment storage and trusted discovery | Deliver member and guest onboarding, automatic verification, switching and revocation. Integrate 001 before the first live pilot. |
-| 003. Search and paging | Production reader and scope controls | Resolve IDs, discover recent hits, classify exceptions, continue interrupted queries and reopen full context. |
-| 004. Reporting and handoff | Revision and detail policies | Drill into bounded reports, reopen links under a new identity and prove sanitized export denial on changed access. |
+| 003. [Investigation workspace](../specs/003-investigation-workspace/spec.md) | Scoped search, UI state and independent investigation revisions | Deliver private views, optional event context, exact bookmarks and matched comparison. Verify sample-only routes and local data boundaries separately. |
+| 004. Live search, paging, reporting and handoff | Production reader, revision and detail policies | Resolve IDs, discover recent hits, classify exceptions and resume paging. Integrate 001–003 with bounded reports, recipient checks and sanitized export controls. |
 | 005. Public release readiness | Prior increments | Validate accessibility, performance, support diagnostics, retention controls, rollback and conditional feature settings. |
 
 Start 001 and 002 together against the same verified-scope contract. The fixture host is a development aid. Neither a fixture-only nor a single-tenant build is releasable. Implement each increment from a short feature specification. Record consequential choices and acceptance changes before writing its plan and tasks. For bug fixes add a reproducing scenario to the relevant feature. Avoid parallel copies of the same requirement.
+
+For the v4 reference, integrate P0 workspace and account controls first, P1 investigations and comparison next, then P2 guided learning, configuration and activity history. Confirm frontend contracts with fixtures before wiring hosted access. No permission or cross-tenant gate can be deferred from the first live pilot.
 
 ### Requirement and test coverage
 
@@ -581,6 +694,10 @@ Start 001 and 002 together against the same verified-scope contract. The fixture
 | P34, P35, P36 | Discovery, organization probe, scoped handles and customer links | AT22, AT23, AT24, unsupported origins, blocked guest, same-name collision and foreign cursor rejection. |
 | P37, P38, Q07 | Invalidation, public disclosures, customer control and qualification | AT25, AT26, two independently managed test tenants, consent withdrawal, offboarding and privacy review. |
 | P39, P40, P41 | Shell, cards, investigation state, accessible inspector and responsive layouts | AT27, AT28, reference comparisons in both themes, keyboard focus after Inspect, synchronized target indicators and stale reply rejection. |
+| P42, P43, P44, P45 | Account context, card metadata, isolated diagnostics, history and configuration | AT29, AT30, AT31, duplicate aliases, metadata-only account and mismatched templates. |
+| P46, P47, P51, Q08 | Row predicate intersection, versioned view definitions and exact bookmarks | AT32, AT33, AT34 and AT38. Exercise a second identity, reload, revoked permissions, stale comparison and report subsets. |
+| P48, P49, P50, Q09 | Event provenance, root matching, repeated instances, mode separation and delta math | AT35, AT36, AT37, missing evidence, timing ties and a zero baseline. |
+| P52, Q09 | Sample library, retention boundaries and production composition | AT39 and AT40, case navigation, local imports and test-only reader exclusion. |
 | P04, P05, P06, P07 | Typed discovery and bounded scan | AT01, AT06, AT07, invalid and zero IDs, DST ambiguity, empty match continuation, exact lookup beyond search window. |
 | P08, P09, P10 | Scoped expansion, normalized key map and view reducer | AT01, AT02, AT05, AT06, AT11, pinned anchor beyond page cap and replayed cursor. |
 | P11, P12, P13 | Domain relationship and interval policies | AT01, AT02, AT03, AT04, AT05, equal boundaries, zero duration, coarse precision and overlap budget. |
@@ -588,12 +705,12 @@ Start 001 and 002 together against the same verified-scope contract. The fixture
 | P16, P17, P18 | Revision store, dispatcher and watcher | AT02, AT08, AT12, virtual-clock tests for hidden tab, five-minute stop and retry deadlines. |
 | P19 | Bounded report projection | AT10, median, repeated type, per-mode maximum, distinct correlated and uncorrelated exceptions. |
 | P20, P21, P22, P23 | Sharing, capability filters, audit and safe output | AT07, AT09, AT11, expired preview token, strict field allowlist, sentinel strings in logs and no upstream writes. |
-| Q01, Q02, Q04 | Pilot usability and deterministic correctness | Ten timed investigations, all AT01 through AT28, randomized page order, keyboard and screen-reader checks. |
+| Q01, Q02, Q04 | Pilot usability and deterministic correctness | Ten timed investigations, AT01 through AT40 in the applicable environments, randomized page order, keyboard and screen-reader checks. |
 | Q03, Q05, Q06 | Load, isolation and resilience suites | Warm load profile, failure count, zero leakage, interruption, cancellation, stale sessions and revoked grants. |
 
 ### Release gates and rollback
 
-1. **CI.** Build the server and client, validate API compatibility, run unit and invariant tests over real fixture JSON, then replay sanitized upstream pages with errors and timing variations. Browser tests verify keyboard focus, zero and partial states and safe text rendering. Fail if a forbidden projection, write verb or test reader enters production composition. Include a fake identity provider and discovery adapter in the test host. Cover tenant/issuer/audience mismatch, stale nonces, credential partition selection, cross-owner references and denied callback replay. Run the UI walkthroughs with controlled data, compare the reference layouts and verify the exception is readable without a second manual scroll. Test rejected identity substitution, two concurrent adds of one organization and tab-local account switches. Do not ship fixture routes, sample accounts, raw import or demo export code.
+1. **CI.** Build the server and client, validate API compatibility, run unit and invariant tests over real fixture JSON, then replay sanitized upstream pages with errors and timing variations. Browser tests verify keyboard focus, zero and partial states and safe text rendering. Fail if a forbidden projection, write verb or test reader enters production composition. Include a fake identity provider and discovery adapter in the test host. Cover tenant/issuer/audience mismatch, stale nonces, credential partition selection, cross-owner references and denied callback replay. Run the UI walkthroughs with controlled data, compare the reference layouts and verify the exception is readable without a second manual scroll. Test view round trips, disallowed comparison pairs, event suppression, rejected identity substitution, two concurrent adds of one organization and tab-local account switches. Do not ship fixture routes, sample accounts, raw import or demo export code.
 2. **Two independent test tenants.** Test fresh onboarding with no publisher tenant configuration. Run a member in each tenant and a guest from A in B. Exercise user consent in A, admin-required consent in B, refusal, approval, a blocked guest, step-up authentication, denied trace reads, a directory-specific grant withdrawal and recovery. Verify separate discovery and organization tokens. Record sanitized results against AT19 through AT26, separating live checks from simulated collisions and races. Under authorized nonproduction access, record the original trace setting. An administrator can temporarily enable controlled capture. Trigger nested, repeated, failing and async paths with independent reference times. Compare source values, visibility under two roles, ID continuity and timestamp bounds. Restore and verify the prior setting in cleanup. Retain sanitized observations only.
 3. **Capacity.** Measure at least 100 warm interactions per tested path with 10 concurrent investigators. Track p95 from action to usable display. Test 100-row discovery, 250-row waterfall, 1,000-row local highlights and a 5,000-row dense overlap. Record separately cold sign-in, scanned bytes, throttling, errors and timeouts. Compare with Q03.
 4. **Release.** Deploy one versioned package to a restricted staging slot on an approved HTTPS host such as Azure App Service. Separate app registrations, secrets and environment registries by deployment stage. Require Q07 and verified publisher, privacy, support and deletion evidence before admitting the public. Start with one instance. To scale out, coordinate protected token caches, session keys, handle revisions, throttling and revocation across replicas or require new sessions on failover.

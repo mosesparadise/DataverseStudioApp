@@ -1,34 +1,34 @@
 # Feature 001. Open and explain a correlation
 
 **Dataverse Studio, Plug-in Trace Explorer**  
-The [Studio environment preview](../../examples/Studio-Environment-Preview.html) is the UI baseline for this feature. The first live pilot requires [Feature 002. Environments and cross-tenant access](../002-connection-profiles/spec.md) and qualification in two independent customer directories.
+The [Dataverse Studio v4 prototype](../../Dataverse-Studio-v4.html) is the UI baseline for this feature. The first live pilot requires [Feature 002. Environments and cross-tenant access](../002-connection-profiles/spec.md) and qualification in two independent customer directories.
 
-[Product requirements](../../docs/Product-Requirements.md) · [Technical design](../../docs/Technical-Design.md) · [Four test cases](../../examples/trace-cases.json)
+[Product requirements](../../docs/Product-Requirements.md) · [Technical design](../../docs/Technical-Design.md) · [Four test cases](../../examples/trace-cases.json) · [Feature 003 · Investigation workspace](../003-investigation-workspace/spec.md)
 
 ## 1. User outcome
 
 As a support engineer investigating a failed Dataverse action, I can open a correlation, identify the executions that share it, and inspect the evidence for a possible caller. I can explain the difference between a recorded exception, a shared request, an inferred caller and an unknown cause.
 
-The investigation engine tests use the synthetic correlation `5c17be32-ec17-4747-93c2-5b98feac1384` and its selected `ResolveRate` row. The engineer must explain why the pricing error deserves investigation and why the observed synchronous window is 270 ms. A separate visual walkthrough uses the preview’s **Update account** case and **ValidateAddress** exception.
+The investigation engine tests use the synthetic correlation `5c17be32-ec17-4747-93c2-5b98feac1384` and its selected `ResolveRate` row. The engineer must explain why the pricing error deserves investigation and why the observed synchronous window is 270 ms. A separate visual walkthrough uses v4’s **Update account** case and **ValidateAddress** exception.
 
 ### UI baseline
 
 | Surface | Observable behavior |
 | --- | --- |
-| Studio shell | Preserve the dark navigation rail, light and dark workspace themes, teal selection accents, compact typography and persistent environment selector. The rail and header read the same active customer and environment. Keep the connected account and guest status visible in the selector. **Settings** controls theme and density. |
-| Navigation | **Quick find** offers navigation, available actions and results within the active scope. **Overview** and **Analytics** use permitted counts from the current sample. **Investigations** holds authorized in-session references. Recheck access on reopen. **Environments** belongs to Feature 002. |
-| Trace Explorer | Retain the four summary cards above search, time range, outcome and **Filters**. Use **Correlation groups**, **Observed executions**, **Groups with exceptions** and **P95 execution duration**. Compute them from the authorized search sample. Require at least 20 valid durations for live p95. Label partial coverage, suppressed values and unavailable classifications. Opening one hit cannot change the search population. |
-| Investigation | Keep the sortable **Correlation groups** list beside the selected investigation on wide screens. Show the message and table, correlation ID, observed timing, execution and known request counts, maximum observed depth and coverage. Provide **Waterfall**, **Operation tree** and **Executions**. Use the tree for request groups with depth labels and support depth grouping in the table. |
-| Inspector | Show the execution name, duration and **Trace messages**, **Exception**, **Context** and **Evidence**. Keep the inspector and visualization synchronized by execution identity. **Inspect** brings the relevant tab and permitted content into view, including below a sticky header. |
+| Studio shell | Preserve the dark navigation rail, light and dark workspace themes, teal selection accents, compact typography and adjacent Environment and Account controls. The rail and header read the same active customer and environment. Keep the connected account and guest status visible at the active target. **Settings** controls theme and density. |
+| Navigation | **Quick find** offers navigation, available actions and results within the active scope. **Overview** and **Analytics** use permitted counts from the current sample. **Investigations** holds authorized in-session references. Recheck access on reopen. **Environments** belongs to Feature 002. | **Compare**, **Saved views** and the offline **Scenario library** are specified in Feature 003.
+| Trace Explorer | Retain the four summary cards above search, time range, outcome and **Filters**, with access to **Saved views**. Use **Correlation groups**, **Observed executions**, **Groups with exceptions** and **P95 execution duration**. Compute them from the authorized search sample. Require at least 20 valid durations for p95. Label partial coverage, suppressed values and unavailable classifications. Opening one hit cannot change the search population. |
+| Investigation | Keep the sortable **Correlation groups** list beside the selected investigation on wide screens. Show the message and table, correlation ID, observed timing, execution and known request counts, maximum observed depth and coverage. Add permitted business context and a comparison action. Provide **Waterfall**, **Operation tree** and **Executions**. Use the tree for request groups with depth labels and support depth grouping in the table. |
+| Inspector | Show the execution name, duration and **Trace messages**, **Exception**, **Events**, **Context** and **Evidence**. Keep the inspector and visualization synchronized by execution identity. **Inspect** brings the relevant tab and permitted content into view, including below a sticky header. |
 
-The preview governs interaction and appearance. The live recent search defaults to 15 minutes. The demo uses 24 hours. Exclude persistent notes, local JSON import, raw exports, simulated accounts and local-only claims from the hosted release. The only permitted download is a policy-approved sanitized JSON summary. Show enhanced dependencies or explicit parent links only when separately verified evidence exists. Native records must remain useful without instrumentation.
+The [v4 reference](../../Dataverse-Studio-v4.html) governs appearance and interaction. Start a fresh recent search at 15 minutes. The offline 14-day synthetic archive is independent of the live limit of 24 hours per recent search. The hosted build excludes persistent browser notes, local trace-file import, raw diagnostic downloads, simulated accounts and local-only processing claims. Only an approved sanitized summary may contain trace-derived output. Environment configuration templates have a separate schema. Enhanced spans, explicit callers, event timestamps and captured business context require an authorized source. Native records remain useful without instrumentation.
 
 ### Boundaries
 
 | Included here | Covered separately |
 | --- | --- |
 | Exact correlation or selected row within a verified customer scope. A test host supplies equivalent synthetic context. | Feature 002 owns customer approval, Microsoft sign-in, discovery, automatic verification and opening an environment in the same release. Search and paging cover recent and request lookups. |
-| Request and depth grouping, waterfall, accessible execution table, caller evidence and synthetic text inspection. | Registration enrichment, live role checks, phrase search, reports, sharing, watch mode and export. |
+| Request and depth grouping, waterfall, accessible execution table, caller evidence and synthetic text inspection. | Feature 003 owns the comparison, view definitions and guided case launch. Registration enrichment, live role checks, phrase search, reports, sharing, watch mode and export. |
 | Simulated continuation, replay, missing data, changed caller evidence and permission states. | Real service throttling, production session state and deployment. |
 
 A demonstration with unrestricted synthetic text does not authorize production text access. The test reader must never be selectable in production.
@@ -37,7 +37,7 @@ A demonstration with unrestricted synthetic text does not authorize production t
 
 ## 2. Acceptance contract
 
-The following scenarios refine P08, P09, P10, P11, P12 and P13. They cover the synthetic portions of P04, P14, P16, P17 and P22. F07 covers the investigation side of P36. F08–F10 cover P39, P40 and P41 with the verified environment supplied by Feature 002. Full live acceptance remains in the product test matrix.
+The following scenarios refine P08, P09, P10, P11, P12 and P13. They cover the synthetic portions of P04, P14, P16, P17 and P22. F07 covers the investigation side of P36. F08–F10 cover P39, P40 and P41 with the verified environment supplied by Feature 002. Full live acceptance remains in the product test matrix. F11–F13 add the matching, event and selection boundaries needed by Feature 003 for P46, P48 and P51.
 
 ### F01. Expand a selected hit
 
@@ -99,9 +99,9 @@ The following scenarios refine P08, P09, P10, P11, P12 and P13. They cover the s
 
 ### F09. Follow the active environment and account
 
-**Given** Contoso Production is open, **when** the user opens Fabrikam Development as Alex Morgan, **then** both the header and rail show Fabrikam Development. The selector identifies Alex as a guest. Clear the previous search, selected execution, inspector and pending responses before displaying Fabrikam evidence. Keep the other tab on its original customer and account.
+**Given** Contoso Production is open, **when** the user opens Fabrikam Development as Alex Morgan, **then** both the header and rail show Fabrikam Development. The Account control identifies Alex as a guest. Clear the previous search, selected execution, inspector and pending responses before displaying Fabrikam evidence. Keep the other tab on its original customer and account.
 
-**When** the user chooses **Environments → Switch account** for Fabrikam, **then** allow a verified member such as Riley Lee to open the same environment in this tab. Replace the previous investigation with a fresh authorized view. Keep one saved environment. A cancelled or denied attempt leaves the existing view intact only while still authorized. No separate account record needs to be created by the user.
+**When** the user chooses **Accounts** on an environment card or the header account switcher for Fabrikam, **then** allow a verified member such as Riley Lee to open the same environment in this tab. Replace the previous investigation with a fresh authorized view. Keep one saved environment. A cancelled or denied attempt leaves the existing view intact only while still authorized. No separate account record needs to be created by the user.
 
 **Verification** — P28, P36, P39, AT23 and AT27. Assert both rendered labels, allowed network requests and late-response rejection. The customer names in F07 deliberately differ from this UI walkthrough.
 
@@ -112,6 +112,30 @@ The following scenarios refine P08, P09, P10, P11, P12 and P13. They cover the s
 **When** the viewport narrows, **then** collapse navigation and stack the group selector and investigation. Keep environment and account reachable, wrap metric labels and confine horizontal scrolling to controls that require it. Preserve focus and selection across layout changes. Back restores the search only within the same authorized scope.
 
 **Verification** — P41, Q04, AT11 and AT28. Exercise both themes, 200% zoom, a 390 × 844 phone and 320 CSS pixels. Compare the visible inspector with F08. Check focus, tab order and announcements manually alongside automated keyboard and layout tests.
+
+### F11. Match one execution before expanding context
+
+**Given** the enhanced nested validation case, **when** the user selects minimum depth 3 and searches for `NormaliseContact`, **then** its depth-2 execution cannot match because a different plug-in ran at depth 3. Combining table, mode, duration, outcome, step, version and text must evaluate the same permitted row. Check group-level coverage on that row's correlation. A missing historical version cannot match the current registration's version.
+
+**When** the user searches for `ValidateAddress` instead, **then** that execution contributes to search metrics and the matching report population. Expansion retains all six contextual executions. The matching denominator remains one within this case.
+
+**Verification** — P46, AT33. Assert matched row keys, expanded row keys and report contributors independently. Remove the enriched version grant and ensure the restricted result does not provide a version facet.
+
+### F12. Distinguish timed events from raw text
+
+**Given** the six-execution instrumented example and access to its event evidence, **when** the user selects `ValidateAddress` and opens **Events**, **then** see the address request at +28 ms and the dependency's HTTP 422 response at +614 ms measured from the selected execution start. Preserve the recorded severity and 653 ms execution duration. Maintain selection across tabs and allow previous and next checked exceptions.
+
+**When** the only evidence is native trace text, **then** keep the trace readable as permitted and explain that no timestamped events were captured. Never manufacture offsets from line numbers or infer a job, initiating user or business identifier from a matching phrase. With metadata-only access, suppress protected fields, event text, snippets and derived searches.
+
+**Verification** — P48, AT35. Test full, missing and restricted projections and a delayed detail response after selecting a different execution.
+
+### F13. Round-trip a selected execution
+
+**Given** a permitted user chooses a nondefault exception, **when** they save and reopen its investigation or return from Compare, **then** restore the exact authorized execution by key. If the original anchor is unavailable, show its unavailable state without selecting a neighboring row as its substitute. An explicit selection supersedes a saved default view.
+
+**When** the account changes, **then** clear both comparison sides, the selection, detail requests and private suggestions. Only the new authorized account's saved items may appear. A failed switch must leave the still-authorized investigation unchanged.
+
+**Verification** — P51, AT32, AT38 and the workspace cases in [Feature 003](../003-investigation-workspace/spec.md). Test a repeated plug-in type, stale row and identical IDs under another owner.
 
 ## 3. Test oracle and clarification
 
@@ -146,8 +170,8 @@ Follow a lightweight [spec-driven development workflow](https://github.com/githu
 | --- | --- | --- |
 | T01 | Define the tab-scoped input with Feature 002. Build the synthetic reader and fixture assertions, including mismatched and late deliveries. | F01, F06, F07, F09 |
 | T02 | Implement scoped grouping, interval math, evidence labels and partial-result transitions. | F01–F06 |
-| T03 | Build the shared shell, summary cards, filters, group list and linked investigation views. Bind selection and access to the current workspace generation. | F01, F02, F07–F09 |
-| T04 | Implement the inspector, exception navigation, focus restoration, responsive layouts and theme switching. | F04, F05, F08, F10 |
-| T05 | Run fixture, visual regression, keyboard and live two-tenant integration checks. Record build, scenario, result and review evidence without customer content. | F01–F10, AT23, AT27, AT28 and Feature 002 qualification |
+| T03 | Build the shared shell, summary cards, filters, group list and linked investigation views. Bind selection and access to the current workspace generation. | F01, F02, F07–F09, F11 |
+| T04 | Implement the inspector, recorded Events, exact bookmark handoff, exception navigation, focus restoration, responsive layouts and theme switching. | F04, F05, F08, F10, F12, F13 |
+| T05 | Run fixture, visual regression, keyboard and live two-tenant integration checks. Record build, scenario, result and review evidence without customer content. | F01–F13, AT23, AT27, AT28, AT32, AT33, AT35, AT38 and Feature 002 qualification |
 
-**Definition of done.** Require automated evidence for F01–F10 and both timing policies, manual screen-reader and visual checks, and live qualification with Feature 002 before the first pilot. A reviewer can demonstrate why C changes from one possible caller to two. The production build excludes the test reader and simulated identities. Record synthetic and live outcomes separately. This specification does not certify that these checks have run.
+**Definition of done.** Require automated evidence for F01–F13 and both timing policies, manual screen-reader and visual checks, and live qualification with Features 002 and 003 before the first pilot. A reviewer can demonstrate why C changes from one possible caller to two. The production build excludes the test reader and simulated identities. Record synthetic and live outcomes separately. This specification does not certify that these checks have run.
