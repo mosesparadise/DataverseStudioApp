@@ -1,5 +1,9 @@
 # Dataverse Studio | Plug-in Trace Explorer
 
+**[Developer guide · Build, test and run Studio](docs/Developer-Guide.md)**
+
+Start from a clean checkout, verify the app without a Dataverse account, run focused tests and check a published package.
+
 ## Live development application
 
 **[Run the application](docs/Live-Setup.md)** · [Live SDD specification](specs/004-live-workspace/spec.md) · [Implementation plan](specs/004-live-workspace/plan.md) · [Delivery record](specs/004-live-workspace/tasks.md)
