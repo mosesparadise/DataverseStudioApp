@@ -171,6 +171,30 @@ Application state uses a single-host SQLite database at `Studio:Applications:Dir
 the cards and the Data Protection key ring together. Never reset a deployment’s policy database to bypass
 a failed read. Restore the latest trusted state and reconcile revocations before allowing access.
 
+For a **new hosted deployment only**, provision the policy database before enabling application sign-in,
+including when credentials will be session-only. Leave a working database in place when upgrading.
+
+1. With the host stopped, create an empty directory on persistent storage. Restrict it to the service identity.
+   Set `Studio:Applications:Directory` to its absolute path in the deployment configuration. The corresponding
+   environment variable is `Studio__Applications__Directory`.
+2. From the published directory, run the following command once as the service identity using that configuration.
+
+   ```powershell
+   dotnet Studio.Web.dll --initialize-application-store
+   ```
+
+3. Check for a successful exit and `applications.db` in the expected directory. The command refuses nonempty
+   directories and exits without starting the web server. Never include it in a restart or recovery script.
+4. Start Studio normally with the same configuration. Keep access limited to the pilot while applying and
+   verifying environment policies. New environments allow direct access by default.
+
+Only local Development on HTTPS loopback without a storage vault creates a store on first use. Hosted application
+access stays unavailable if the file or required tables are missing. Check the configured path, storage mount,
+permissions and backups before resuming service. Keep the directory and key ring available during rollback.
+With application sign-in disabled, **Forget** still removes the owner's personal credentials for the environment,
+including when Microsoft was used most recently. A cleanup error keeps the card so you can restore access and
+retry. Vault removals are queued in the database until the cleanup worker runs again with the original vault.
+
 Local Development on HTTPS loopback uses ASP.NET Core Data Protection. Hosted storage requires
 `Studio:Applications:VaultUri` pointing to a dedicated Azure Key Vault and a managed identity with secret
 get, set and delete access. Supply `Studio:Applications:ManagedIdentityClientId` for a user-assigned identity.
@@ -239,9 +263,14 @@ Dataverse permissions.
   Core Data Protection. A card remembers the last verified account, target and Dataverse user. No trace body, access
   token, refresh token or password belongs in this store. Back up or retire the Data Protection key ring and these files
   together.
-- Sessions expire after one hour or on server restart. Sign-in flows and investigation handles expire after ten minutes.
+- Signed-in sessions expire after one hour or on server restart. Sign-in flows and investigation handles expire after ten minutes.
   Searches and expansions stop at 1,000 rows or an earlier response limit. An unavailable field or incomplete
   correlation is not evidence of success.
+- Anonymous sessions last up to ten minutes, with limits of 16 per transport peer and 256 per server. Studio
+  reserves a separate 1,024 signed-in slots. Each browser session supports 32 tabs. Studio reclaims idle tabs
+  under pressure. Behind a shared reverse proxy, apply rate limits at ingress and configure forwarding at the
+  host to trust only known proxies. Studio uses the connection's peer address and ignores raw `X-Forwarded-For`
+  headers. Without trusted forwarding, clients behind a proxy share its peer limit.
 - Only commercial Entra and supported Dataverse host pairs are accepted. The adapter requires direct public HTTPS
   connectivity, with no proxy or cross-host redirects. A blocked endpoint, moved URL or changed identity requires
   verification. Never paste credentials, authentication URLs or trace text into support tickets.
