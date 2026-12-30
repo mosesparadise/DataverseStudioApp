@@ -6,7 +6,7 @@ namespace Studio.Web;
 internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCards cards,
     DataverseClient dataverse, IConfiguration config, StudioSettings settings,
     ApplicationStore? applications = null, IApplicationTokens? tokens = null,
-    IHostEnvironment? host = null) : BackgroundService
+    IHostEnvironment? host = null, DisabledApplicationCleanup? cleanup = null) : BackgroundService
 {
     public const string Cookie = "__Host-studio";
     private readonly Lock gate = new();
@@ -280,7 +280,9 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
             Check(tab);
             var owner = tab.Owner;
             var entry = cards.Get(owner, cardId);
-            applications?.ForgetEnvironment(owner, entry.Target.TenantId, entry.Target.OrganizationId);
+            if (applications != null)
+                applications.ForgetEnvironment(owner, entry.Target.TenantId, entry.Target.OrganizationId);
+            else cleanup?.Forget(owner, entry);
             cards.Forget(owner, cardId);
             foreach (var browser in sessions.Values.Where(b => b.Owner?.Key == owner.Key))
                 foreach (var other in browser.Tabs.Values)

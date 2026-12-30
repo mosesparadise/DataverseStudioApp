@@ -92,6 +92,70 @@ public sealed partial class InvestigationTests
     }
 
     [Fact]
+    public void Microsoft_only_cards_can_be_forgotten_without_creating_a_disabled_application_store()
+    {
+        _config["Studio:Applications:Enabled"] = "false";
+        var protection = new EphemeralDataProtectionProvider();
+        var cards = new EnvironmentCards(protection, _config);
+        var verified = new VerifiedEnvironment(new DataverseEnvironment(_service.Guest.TenantId, Guid.NewGuid(),
+            "dev", "Sales", new Uri(Resource), new Uri(Api)), _service.User, "unknown");
+        var card = cards.Save(_owner, _service.Guest, verified, null);
+        var cleanup = new DisabledApplicationCleanup(protection, _config);
+        Assert.False(card.PersonalCredentialHistory);
+        cleanup.Forget(_owner, card);
+        Assert.False(Directory.Exists(ApplicationStore.DirectoryFor(_config)));
+        Assert.Equal(503, Assert.Throws<StudioError>(() =>
+            cleanup.Forget(_owner, card with { PersonalCredentialHistory = true })).Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disabled_startup_forgets_a_former_application_or_keeps_the_card_if_cleanup_fails(bool missing)
+    {
+        _config["Studio:Origin"] = BoundaryServer.Origin;
+        var protection = new EphemeralDataProtectionProvider();
+        var cards = new EnvironmentCards(protection, _config);
+        var verified = new VerifiedEnvironment(new DataverseEnvironment(_service.Guest.TenantId, Guid.NewGuid(),
+            "dev", "Sales", new Uri(Resource), new Uri(Api)), _service.ApplicationUser, "unknown");
+        using (var previous = new ApplicationStore(protection, _config))
+        {
+            var credential = await previous.SaveAsync(_owner, verified, _client, "App",
+                new("secret", Secret: "synthetic"), false, 0, Ct);
+            var direct = cards.Save(_owner, _owner, verified, null, "direct", credential);
+            cards.Save(_owner, _service.Guest, verified with { UserId = _service.User }, direct);
+        }
+        var saved = Assert.Single(cards.Read(_owner));
+        Assert.Null(saved.CredentialId);
+        Assert.True(saved.PersonalCredentialHistory);
+        var directory = ApplicationStore.DirectoryFor(_config);
+        var path = Path.Combine(directory, "applications.db");
+        if (missing) File.Move(path, path + ".offline");
+        using var initial = new BoundaryServer();
+        using var factory = initial.WithWebHostBuilder(builder => builder
+            .UseSetting("Studio:Applications:Enabled", "false")
+            .UseSetting("Studio:Applications:Directory", directory)
+            .UseSetting("Studio:CardDirectory", _directory.FullName)
+            .ConfigureServices(services => services.AddSingleton<IDataProtectionProvider>(protection)));
+        Assert.Null(factory.Services.GetService<ApplicationStore>());
+        Assert.Null(factory.Services.GetService<IApplicationTokens>());
+        var sessions = factory.Services.GetRequiredService<StudioSessions>();
+        var tab = sessions.Resolve(Context(null), bootstrap: true);
+        tab.Browser.Owner = _owner;
+        if (missing)
+        {
+            Assert.Equal(503, Assert.Throws<StudioError>(() => sessions.Forget(tab, saved.Id)).Status);
+            Assert.Equal(saved, Assert.Single(cards.Read(_owner)));
+            Assert.False(File.Exists(path));
+            File.Move(path + ".offline", path);
+        }
+        sessions.Forget(tab, saved.Id);
+        Assert.Empty(cards.Read(_owner));
+        using var resumed = new ApplicationStore(protection, _config);
+        Assert.Empty(resumed.Personal(_owner));
+    }
+
+    [Fact]
     public async Task Direct_access_verifies_before_save_without_discovery_and_disconnect_releases_credential()
     {
         var tab = ApplicationTab();

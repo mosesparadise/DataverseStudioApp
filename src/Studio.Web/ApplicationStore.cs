@@ -15,6 +15,33 @@ internal sealed record ApplicationGrant(Guid TenantId, Guid ObjectId, Guid Clien
 internal sealed record ApplicationChange(string Action, long Revision, Guid? ClientId = null,
     Guid? TenantId = null, Guid? ObjectId = null, string? Level = null, bool? AssignedOnly = null);
 
+// A rollback still needs owner-scoped deletion. Do not register application sign-in, contact the vault
+// or create a missing database. The retirement queue is durable until the worker is enabled again.
+internal sealed class DisabledApplicationCleanup(IDataProtectionProvider protection, IConfiguration config)
+{
+    public void Forget(Identity owner, SavedCard card)
+    {
+        try
+        {
+            if (card.Method == "microsoft" && card.CredentialId == null &&
+                (card.PersonalCredentialHistory == false ||
+                 card.PersonalCredentialHistory == null && !config.GetSection("Studio:Applications").Exists()))
+            {
+                // An unconfigured Microsoft-only deployment may never have had an application directory.
+                try { File.GetAttributes(ApplicationStore.DirectoryFor(config)); }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return; }
+            }
+            using var store = new ApplicationStore(protection, config, vault: null, development: false);
+            store.ForgetEnvironment(owner, card.Target.TenantId, card.Target.OrganizationId);
+        }
+        catch (Exception ex) when (ex is StudioError or IOException or UnauthorizedAccessException)
+        {
+            throw new StudioError(503, "application_store",
+                "Studio could not remove saved application credentials. The environment was kept. Contact the administrator.");
+        }
+    }
+}
+
 // Material is staged outside the session lock. Commit publishes one version using only the local transaction.
 internal sealed class ApplicationStage(ApplicationStore store, Identity owner, ApplicationListing listing,
     long expectedPolicy, byte[] protectedData, string? remoteKey) : IAsyncDisposable

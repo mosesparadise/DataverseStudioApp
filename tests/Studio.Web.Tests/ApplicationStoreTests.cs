@@ -218,6 +218,28 @@ public sealed class ApplicationStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task SP05_rollback_forgets_only_the_owner_and_queues_vault_retirement_without_network_access()
+    {
+        ApplicationStore.Provision(directory.FullName);
+        var vault = new FakeVault();
+        using (var active = Hosted(vault))
+        {
+            await active.SaveAsync(person, verified, client, "Private", Secret, false, 0, default);
+            await active.SaveAsync(lead, verified, client, "Other", Secret, false, 0, default);
+            await active.SaveAsync(admin, verified, client, "Shared", Secret, true, 0, default);
+        }
+        var cleanup = new DisabledApplicationCleanup(protection, Config("https://studio.example.org"));
+        cleanup.Forget(person, new SavedCard(Guid.NewGuid(), verified.Environment, person, verified.UserId, Guid.NewGuid()));
+        Assert.Equal(3, vault.Secrets.Count);
+        using var enabled = Hosted(vault);
+        Assert.Empty(enabled.Personal(person));
+        Assert.Single(enabled.Personal(lead));
+        Assert.Single(enabled.Describe(admin, Tenant, Org, true).Applications);
+        await enabled.RetireAsync(default);
+        Assert.Equal(2, vault.Secrets.Count);
+    }
+
+    [Fact]
     public async Task SP05_SP06_a_password_is_never_persisted_and_copied_blobs_fail_closed()
     {
         using var store = Store();

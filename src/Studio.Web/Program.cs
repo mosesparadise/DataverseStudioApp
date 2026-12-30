@@ -45,6 +45,10 @@ if (builder.Configuration.GetValue<bool?>("Studio:Applications:Enabled") ??
     builder.Services.AddSingleton<ApplicationStore>();
     builder.Services.AddHostedService(s => s.GetRequiredService<ApplicationStore>());
 }
+else
+{
+    builder.Services.AddSingleton<DisabledApplicationCleanup>();
+}
 builder.Services.AddSingleton<StudioSessions>();
 builder.Services.AddHostedService(s => s.GetRequiredService<StudioSessions>());
 builder.Services.AddStudioAuth(settings);

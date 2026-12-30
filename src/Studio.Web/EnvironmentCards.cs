@@ -12,7 +12,7 @@ internal sealed record Identity(Guid TenantId, Guid ObjectId, string Name)
 }
 
 internal sealed record SavedCard(Guid Id, DataverseEnvironment Target, Identity Account, Guid UserId, Guid Revision,
-    string Method = "microsoft", Guid? CredentialId = null)
+    string Method = "microsoft", Guid? CredentialId = null, bool? PersonalCredentialHistory = null)
 {
     public bool Matches(DataverseEnvironment other) =>
         Target.TenantId == other.TenantId && Target.OrganizationId == other.OrganizationId &&
@@ -53,8 +53,13 @@ internal sealed class EnvironmentCards(IDataProtectionProvider provider, IConfig
                                                  c.Target.OrganizationId == target.OrganizationId);
         if (current?.Revision != expected?.Revision || current != null && !current.Matches(target))
             throw StudioError.Changed();
+        // Switching to Microsoft replaces the preferred identity, but personal credentials may still exist.
+        // A missing flag on a pre-upgrade card means its history is unknown.
+        bool? history = current == null ? false : current.PersonalCredentialHistory;
+        if ((method == "direct" && credentialId != null) || current is { Method: "direct", CredentialId: not null })
+            history = true;
         var card = new SavedCard(current?.Id ?? Guid.NewGuid(), target, account, verified.UserId, Guid.NewGuid(),
-            method, credentialId);
+            method, credentialId, history);
         if (current != null) cards.Remove(current);
         cards.Insert(0, card);
         Write(owner, cards);
