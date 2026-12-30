@@ -1,0 +1,748 @@
+/* Environments uses the same cards, scope labels, and dialog scale as Trace Explorer. */
+.env-card-actions, .env-alert, .env-checks, .env-foot, .env-foot > span, .env-admin {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.env-alert {
+    color: var(--amber);
+    font-weight: 600;
+    font-size: 11px
+}
+
+.env-card-actions {
+    margin-left: auto;
+    min-width: 0;
+    justify-content: flex-end
+}
+
+.environment-card-top {
+    gap: 9px
+}
+
+.environment-card {
+    min-width: 0;
+    display: flex;
+    flex-direction: column
+}
+
+.environment-card .env-large-icon {
+    flex-shrink: 0
+}
+
+.environment-card .env-account {
+    min-height: 79px;
+    margin: 18px 0 0
+}
+
+.environment-card .env-account .env-caption {
+    font-size: 10px;
+    line-height: 1.15;
+    color: var(--muted);
+    margin: 0 0 3px;
+}
+
+.environment-card .environment-card-footer {
+    margin-top: auto;
+    flex-wrap: wrap
+}
+
+.environment-card .current-env, .env-alert {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+    line-height: 1.3
+}
+
+.environment-card h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap
+}
+
+.environment-card h2 .env-kind {
+    font-size: 11px;
+    line-height: 1.45
+}
+
+.environment-card .icon-btn {
+    flex-shrink: 0
+}
+
+.environment-card .btn.text-btn {
+    padding-inline: 0
+}
+
+.env-checks {
+    margin-bottom: 10px;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600
+}
+
+.env-checks .icon, .env-foot .icon, .env-alert .icon {
+    flex-shrink: 0
+}
+
+.env-tenant {
+    font-family: var(--mono);
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    color: var(--secondary)
+}
+
+.env-admin {
+    flex-wrap: wrap;
+    gap: 7px
+}
+
+.env-admin .btn {
+    font-size: 12px
+}
+
+.env-foot {
+    justify-content: space-between;
+    color: var(--secondary);
+    flex-wrap: wrap;
+    font-size: 12px
+}
+
+.env-empty {
+    text-align: center;
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 48px 18px;
+    margin-bottom: 16px
+}
+
+.env-empty .icon {
+    color: var(--accent)
+}
+
+.env-empty h2 {
+    font-size: 18px
+}
+
+.env-empty p {
+    color: var(--secondary);
+    max-width: 360px
+}
+
+.env-identifiers {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 18px
+}
+
+.env-identifiers > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+    justify-content: space-between
+}
+
+.env-identifiers dt {
+    font-size: 12px;
+    color: var(--secondary)
+}
+
+.env-identifiers dd {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    min-width: 0
+}
+
+.env-scenarios {
+    margin-top: 18px;
+    border-top: 1px solid var(--border);
+    padding-top: 13px
+}
+
+.env-scenarios summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--secondary)
+}
+
+.env-scenarios summary:hover {
+    color: var(--accent)
+}
+
+.env-scenarios .select-wrap {
+    margin-top: 12px;
+    width: 100%;
+    min-width: 0
+}
+
+.env-scenarios select {
+    width: 100%;
+    text-overflow: ellipsis
+}
+
+.single-summary span {
+    font-size: 12px;
+    color: var(--secondary);
+    overflow-wrap: anywhere
+}
+
+@media (max-width: 680px) {
+    .env-admin .btn {
+        width: 100%
+    }
+
+    .env-foot > span {
+        flex-wrap: wrap
+    }
+
+    .env-identifiers dd {
+        font-size: 11px
+    }
+}
+
+/* Compact header keeps the verified environment and principal separately visible. */
+.topbar {
+    min-height: 74px;
+}
+
+.topbar-actions {
+    min-width: 0;
+}
+
+.topbar .single-env.v4-env {
+    border-color: transparent;
+    padding: 7px 8px;
+    min-width: 0;
+    max-width: 225px;
+    gap: 9px;
+}
+
+.topbar .single-env.v4-env .icon, .topbar .single-env.v4-env .env-dot {
+    flex-shrink: 0;
+}
+
+.topbar .single-env.v4-env small, .env-user-switch small, .env-person-heading > span:first-child {
+    font-size: 9px;
+    font-weight: 650;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--secondary);
+}
+
+.topbar .single-env.v4-env small {
+    margin: 0 0 4px;
+    line-height: 17px;
+}
+
+.v4-env b {
+    font-size: 9px;
+    padding: 1px 5px;
+    margin-left: 3px;
+    letter-spacing: .05em;
+    border-radius: 4px;
+    color: var(--amber);
+    border: 1px solid currentColor;
+    background: var(--amber-soft);
+}
+
+.env-user-switch {
+    display: flex;
+    text-align: left;
+    align-items: center;
+    line-height: 1.32;
+    gap: 10px;
+    min-width: 0;
+    max-width: 228px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 5px 9px;
+    border-radius: 8px;
+}
+
+.env-user-switch:hover, .env-person:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+
+.env-user-switch > span:nth-child(2) {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+}
+
+.env-user-switch > span:nth-child(2) > * {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.env-user-switch strong {
+    font-size: 12px;
+    color: var(--strong);
+}
+
+.env-user-switch > span > span {
+    font-size: 11px;
+    color: var(--secondary);
+}
+
+.env-user-icon {
+    display: grid;
+    place-items: center;
+    width: 29px;
+    height: 31px;
+    border-radius: 7px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    flex-shrink: 0;
+}
+
+.env-user-switch > svg {
+    flex-shrink: 0;
+}
+
+.env-numbers {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 20px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.env-numbers > div {
+    display: flex;
+    align-items: center;
+    padding: 17px;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--secondary);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.env-numbers strong {
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--strong);
+}
+
+.env-panel-select {
+    width: fit-content;
+    margin: 0 0 15px;
+}
+
+.env-panel-select button {
+    font-size: 12px;
+    padding: 7px 12px;
+    color: var(--secondary);
+}
+
+.env-filters {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 17px;
+}
+
+.env-filters .search-field {
+    flex: 1;
+    min-width: 0;
+}
+
+.env-filters .select-wrap select {
+    height: 38px;
+    min-width: 180px;
+    font-size: 12px;
+}
+
+.v4-grid {
+    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.v4-card {
+    padding: 18px;
+}
+
+.v4-card .environment-card-top {
+    margin-bottom: 15px;
+}
+
+.v4-card .current-env {
+    font-weight: 550;
+    font-size: 11px;
+}
+
+.v4-card .env-kind {
+    font-size: 11px;
+}
+
+.v4-card .env-large-icon {
+    width: 38px;
+    height: 38px;
+}
+
+.v4-card .env-card-actions {
+    gap: 4px;
+}
+
+.v4-card h2 {
+    font-size: 17px;
+    overflow-wrap: anywhere;
+}
+
+.v4-card > code {
+    margin-top: 4px;
+    font-size: 11px;
+}
+
+.favorite-env[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.favorite-env[aria-pressed="true"] svg {
+    fill: currentColor;
+}
+
+.env-place {
+    margin: 12px 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+.env-person {
+    display: grid;
+    padding: 12px;
+    gap: 8px;
+    text-align: left;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    margin: auto 0 16px;
+    color: var(--secondary);
+    font-size: 11px;
+}
+
+.env-person-heading, .env-person-details, .env-open-row, .env-person-heading > span:last-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+}
+
+.env-person-heading > span:last-child {
+    white-space: nowrap;
+    color: var(--accent);
+    gap: 2px;
+}
+
+.env-person strong {
+    font-weight: 540;
+    font-size: 13px;
+    color: var(--strong);
+    overflow-wrap: anywhere;
+}
+
+.env-open-row {
+    flex-wrap: wrap;
+    margin: 0 0 15px;
+}
+
+.env-open-row .btn:first-child {
+    flex: 1;
+}
+
+.env-open-row .btn {
+    padding-inline: 10px;
+}
+
+.v4-card .environment-card-footer {
+    margin-top: 0;
+    padding-top: 10px;
+    gap: 15px;
+}
+
+.v4-card .environment-card-footer .btn {
+    padding-block: 0;
+    min-height: 30px;
+}
+
+.env-account-item {
+    display: grid;
+    gap: 10px;
+    background: var(--surface-alt);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    padding: 14px;
+    margin: 10px 0;
+}
+
+.env-account-item .env-account {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.env-account-item .icon-btn {
+    margin-left: auto;
+}
+
+.env-test {
+    margin: 6px 0 16px;
+}
+
+.env-check-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    color: var(--secondary);
+    font-size: 12px;
+}
+
+.env-check-controls select {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.modal:has(.env-account-item, .env-test) h2, .single-summary strong {
+    overflow-wrap: anywhere;
+}
+
+.env-test > div {
+    display: flex;
+    gap: 12px;
+    padding: 10px 0;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+}
+
+.env-test svg {
+    color: var(--accent);
+}
+
+.env-test small {
+    display: block;
+    font-size: 12px;
+    color: var(--secondary);
+    overflow-wrap: anywhere;
+}
+
+.env-form {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.env-form > label {
+    color: var(--secondary);
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.env-form > input, .env-form select {
+    width: 100%;
+    font-size: 13px;
+    background: var(--surface);
+    color: var(--strong);
+    border: 1px solid var(--border);
+    padding: 9px 11px;
+    border-radius: 6px;
+}
+
+.env-form > input[readonly] {
+    color: var(--secondary);
+    background: var(--surface-alt);
+}
+
+.env-check-label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.env-check-label input {
+    accent-color: var(--accent);
+}
+
+.env-history > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.env-history > div + div {
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+.env-history > p {
+    margin: 0 18px 16px;
+}
+
+.env-history h2 {
+    font-size: 16px;
+    margin-bottom: 6px;
+}
+
+.env-history p, .env-history time {
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+.env-action-name {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-weight: 550;
+    color: var(--strong);
+}
+
+.env-action-name svg {
+    color: var(--accent);
+}
+
+[data-theme="dark"] .v4-card .env-kind:not(.production), [data-theme="dark"] .v4-card .env-large-icon {
+    background: var(--surface-alt);
+    border-color: var(--border);
+}
+
+@media (max-width: 1320px) {
+    .topbar .command-trigger > span, .topbar .command-trigger kbd, .topbar .breadcrumb > :not(strong) {
+        display: none;
+    }
+}
+
+@media (max-width: 1120px) {
+    .topbar .v4-env.single-env, .env-user-switch {
+        max-width: 190px;
+    }
+
+    .topbar-actions .demo-chip, .topbar .breadcrumb {
+        display: none;
+    }
+
+    .topbar-actions {
+        margin-left: auto;
+    }
+
+    .env-numbers {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 780px) {
+    .env-user-icon, .env-user-switch > span > span {
+        display: none;
+    }
+
+    .env-user-switch {
+        padding: 7px;
+        gap: 4px;
+        flex-shrink: 0;
+    }
+
+    .env-filters {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .env-filters .search-field {
+        flex: none;
+        min-height: 40px;
+    }
+
+    .env-filters select {
+        width: 100%;
+    }
+}
+
+@media (max-width: 620px) {
+    .topbar {
+        min-height: 62px;
+    }
+
+    .topbar .single-env.v4-env {
+        padding-inline: 2px;
+        gap: 3px;
+        flex: 1;
+        max-width: 230px;
+    }
+
+    .topbar .single-env.v4-env .env-dot {
+        display: none;
+    }
+
+    .topbar .single-env.v4-env small {
+        font-size: 8px;
+        letter-spacing: .025em;
+    }
+
+    .topbar-actions {
+        flex: 1;
+    }
+
+    .env-user-switch strong {
+        font-size: 11px;
+    }
+
+    .env-numbers > div {
+        gap: 7px;
+        padding: 10px;
+        font-size: 11px;
+    }
+
+    .env-numbers strong {
+        font-size: 21px;
+    }
+}
+
+@media (max-width: 405px) {
+    .topbar .single-env.v4-env strong {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        line-height: 1.25;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .topbar .single-env.v4-env small {
+        margin-bottom: 1px;
+    }
+
+    .env-account-item .env-admin .btn.text-btn {
+        width: auto;
+    }
+
+    .env-user-switch > svg, .topbar-actions > .icon-btn {
+        display: none;
+    }
+
+    .env-user-switch {
+        max-width: 112px;
+    }
+
+    .v4-card {
+        padding: 13px;
+    }
+
+    .env-open-row .btn {
+        padding-inline: 8px;
+    }
+}

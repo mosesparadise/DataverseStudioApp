@@ -1,9 +1,9 @@
 # Dataverse Studio product requirements
 
-**Plug-in Trace Explorer, release 1.0**  
+**Plug-in Trace Explorer · Release 1.0 requirements · v4 interface**
 Draft for product, engineering, security and support review. The first public release targets Microsoft Dataverse Online.
 
-[Approved UI baseline](../examples/Studio-Environment-Preview.html) · [Technical design](Technical-Design.md) · [Feature 001 · Trace Explorer](../specs/001-correlation-investigation/spec.md) · [Feature 002 · Environments](../specs/002-connection-profiles/spec.md)
+[Dataverse Studio v4](../Dataverse-Studio-v4.html) · [Technical design](Technical-Design.md) · [Feature 001 · Trace Explorer](../specs/001-correlation-investigation/spec.md) · [Feature 002 · Environments](../specs/002-connection-profiles/spec.md) · [Feature 003 · Investigation workspace](../specs/003-investigation-workspace/spec.md)
 
 ## 1. Product decision
 
@@ -15,7 +15,7 @@ The longer-term product is a common workspace for Dataverse diagnostics, adminis
 
 **Proposed release choices.** Offer a hosted web application with private saved environments and delegated live reads in the Microsoft commercial cloud. Support organizational accounts, including an existing invited guest in a customer directory. Keep Dataverse read-only. Consumer-only sign-in, sovereign clouds, cross-cloud connections, environments accessible solely through [delegated administration](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/discovery-service#limitations), unattended access and third-party extensions are outside the initial scope. No plug-in changes, Azure Monitor or warehouse are required.
 
-**UI decision.** Use the [revised environment preview](../examples/Studio-Environment-Preview.html) as the reference for layout, hierarchy, interaction and terminology. The initial experience is **Add environment** for a new owner and **Trace Explorer** for a verified active tab. A returning owner can select a saved environment or follow a verified investigation link. The original design walkthrough and earlier profile manager are historical examples. Where the offline demo simulates access, uses sample data or offers local-only features, the live rules below govern.
+**UI decision.** [Dataverse Studio v4](../Dataverse-Studio-v4.html) defines the layout and interactions. It consolidates the earlier prototypes into a single offline experience. Version 4 identifies the design iteration. Release 1.0 identifies the first hosted product. The earlier previews remain historical references. New live users start with **Add environment**. Verified tabs can start in **Trace Explorer** or open an authorized link. Keep all live access, policy and retention checks below, including on paths demonstrated with sample identities.
 
 ## 2. The problem and the users
 
@@ -34,7 +34,7 @@ An exception on an order update can surface several levels above the plug-in tha
 
 - **Studio owner** is the identity signed in to Studio. Only that owner sees their saved environments across customer directories.
 - **Resource tenant** is the Microsoft Entra directory of the Dataverse organization. It can differ from both the Studio owner's sign-in tenant and the selected account's home directory.
-- **Environment** is one private entry per Studio owner, cloud, resource tenant and verified Dataverse organization. The card uses the discovered customer name, environment, URL and classification. It can remember the last successfully used account as a hint. A second account never creates a second card.
+- **Environment** is one private entry per Studio owner, cloud, resource tenant and verified Dataverse organization. The card uses the discovered customer name, environment, URL and classification. It can show a private display name and favorite flag, previously verified account hints and the last successful selection. A second account never creates a second card.
 - **Active account** is the verified member or guest used to read Dataverse in this tab. Its identity belongs to the resource tenant. The same email may identify different tenant-local users. An account change cannot replace the Studio owner.
 - **Workspace** is the current tab's verified environment, account and permitted actions. Two tabs may use different accounts in the same environment. A saved entry or last-used hint alone grants no access.
 - **Correlation** is a set of accessible trace records sharing a nonempty correlation ID inside one verified cloud, resource tenant and organization. Matching IDs across customers have no relationship.
@@ -42,6 +42,9 @@ An exception on an order update can surface several levels above the plug-in tha
 - **Operation** is the message and, where present, the primary table, such as `Update salesorder`. A custom API may have no table.
 - **Execution** is one observed trace record. A repeated execution has its own identity even if the plug-in and request are the same.
 - **Depth** describes the execution stack level. A **caller** is an execution that may have initiated a nested operation. The [native trace schema](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/plugintracelog?view=dataverse-latest) has no explicit parent execution identifier. Depth narrows the possibilities.
+- **Investigation** identifies one correlation and an optional selected execution, or an independent trace row without a correlation. Saving a reference preserves where to return.
+- **Saved view** is a named search and sort order. Applying a view reruns discovery for the active account, so its results can change.
+- **Comparison** displays two separately authorized investigations. Each side retains its own timeline and evidence. Comparing does not create a causal link.
 
 ## 3. Release scope and priorities
 
@@ -50,24 +53,38 @@ An exception on an order update can surface several levels above the plug-in tha
 | Release | Included |
 | --- | --- |
 | First usable slice | Open one known correlation against synthetic data. Inspect the execution list, request groups, depth, timings, exceptions and possible callers. |
-| Pilot and public launch essentials | Self-service cross-tenant onboarding, customer consent and denial recovery, member and guest access, one Environments list, inline account switching, automatic access checks, exact and recent search, correlation expansion, inspection, accessible views, safe refresh, coverage warnings, links and bounded reporting. |
-| Conditional pilot features | Timing-based caller suggestions when validated, exception phrase search, current registration lookup, watch mode and sanitized JSON export. |
-| Later releases | Application Insights or System Jobs evidence, instrumented call links, historical reporting, team workspaces, metadata and solution tools. |
+| Pilot and public launch essentials | Self-service cross-tenant onboarding, customer consent and denial recovery, member and guest access, one Environments list, inline account switching, automatic access checks, exact and recent search, correlation expansion, inspection, accessible views, safe refresh, coverage warnings, links, bounded reporting, private structured search views and comparison between compatible investigations. |
+| Conditional pilot features | Timing-based caller suggestions when validated, exception phrase search, current registration lookup, watch mode, environment configuration exchange, account activity history and sanitized JSON export. |
+| Later releases | Application Insights or System Jobs evidence, instrumented call links, long-term historical reporting, team workspaces, metadata and solution tools. |
 
 **Excluded from release 1.** No replay, trace deletion, setting changes, step registration edits, arbitrary query execution, background harvesting, automatic root-cause verdict or automatic joins between distinct correlations. A future module that changes data needs its own preview, authorization and audit design.
+
+### Delivery order
+
+All three priorities belong to the offline v4 review. They identify the order of work. **Must** and **Should** below govern the hosted release. Demo-only scenarios test behavior with synthetic evidence.
+
+| Priority | User outcome | Release check |
+| --- | --- | --- |
+| P0 · Workspace | Recognize the active customer, test access, switch accounts and return safely. | Verify identity, tab isolation, consent recovery, production confirmation and denied-access behavior first. |
+| P1 · Investigation | Reproduce a search, inspect the exact event and compare equivalent executions. | Prove correct row membership, explicit uncertainty, isolation and performance arithmetic. |
+| P2 · Experience | Find a representative scenario, see recent workspace activity and reuse environment configuration. | Validate synthetic cases, configuration privacy and the boundary between sample and live data. |
 
 ### Interface baseline and live scope
 
 | Surface | What the first release must deliver |
 | --- | --- |
-| Studio shell | Dark navigation rail, neutral work area, restrained teal accents, compact rows, light and dark themes and text labels for status. Keep Overview, Trace Explorer and Analytics under Observability. Group Investigations, Environments and Settings under Workspace. |
-| Header | Quick find for routes and authorized results in this tab, a single environment picker showing customer, environment and account, and an unambiguous production or unknown warning. The sidebar and picker always describe the same target. Make the exact tenant ID and verified URL available on inspection. |
-| Environments | Show one card per saved organization with its classification, verified URL, account and guest status when known. Label the current tab, distinguish a last-used hint from an active identity, and show capture mode or counts only when verified and available. Offer Add environment, Explore, Switch account, Reconnect when needed, Disconnect and Forget environment. |
-| Trace Explorer | Four summary cards and a search and filter bar sit above a correlation list and the selected investigation. Show coverage, execution count, request count and maximum depth. Open the selected execution in an inspector beneath the graph. Keep the list and graph selection synchronized. |
+| Studio shell | Preserve the dark navigation rail, neutral panels, compact rows, teal selection and status labels in both themes. Observability includes Overview, Trace Explorer, Analytics and Compare. Workspace includes Investigations, Saved views and Environments. Include Settings and an offline Learning area with Scenario library. |
+| Header | Provide Quick find, an environment menu with customer, target and a visible PROD or Unknown label when applicable, plus an adjacent Account control showing the active identity and access level. Provide tenant ID, verified URL and guest details on inspection. Header, rail and investigation agree on the active scope. |
+| Environments | Search one card per saved organization by name, tenant, URL or account. Filter by tenant. Allow aliases and favorites. Distinguish current and last-used accounts, sign-in needs and verified access. Provide Add environment, Accounts, Test, Edit, Reconnect, Disconnect and Forget environment. Surface configuration and Activity log where available. |
+| Trace Explorer | Four summary cards and a search and filter bar sit above a correlation list and the selected investigation. Show coverage, execution count, request count and maximum depth. Open the selected execution in an inspector beneath the graph. Open Saved views beside Filters. Keep list, graph, inspector and comparison entry point synchronized. |
 | Overview and Analytics | Reuse the authorized result set and reporting definitions. Every displayed trend needs a measured, scoped time series. Omit decorative sample charts and withhold unsupported metrics. |
-| Investigations and Settings | Reopen authorized investigation references for the current session. A link always fetches fresh evidence. Settings cover appearance, density and available display preferences. Policy controls access to text. |
+| Investigations and Saved views | Reopen an authorized reference at the selected execution. A named view restores filters and sort for a new search. Both actions use fresh authorization and neither restores old evidence. |
+| Compare | Offer selection from the investigation header and a dedicated route. Identify both operations, scope and capture limitations. Display elapsed time, a common waterfall scale, per-call differences and unmatched calls. |
+| Settings and Scenario library | Settings cover theme and density. Live policy controls text access. The offline library provides searchable case cards, guided entry points and native fixtures. |
 
-**Live differences.** The example's preloaded tenants, demo identity picker, access simulation and 24-hour dataset illustrate the interaction. The live app starts with no sample targets, signs in through Microsoft and defaults to a 15-minute recent search. Demo imports, raw downloads, persistent browser notes, simulated access settings and fabricated dependencies stay outside the hosted release. Only policy-authorized sanitized JSON is eligible for export. Never show the demo's local-only privacy claim for hosted processing.
+**Offline v4.** A new local workspace starts with Contoso Production, seven saved environments and Northwind Sandbox available to add. The full catalog spans four tenants and eight environments. Its 14-day synthetic archive starts with 5,612 correlation groups and 24,417 executions. The initial 15-minute window shows a subset. Changing the sample clock generates synthetic activity. No customer consent, sign-in or Dataverse request occurs. Browser-local choices and notes belong to this demo. Users must treat any local JSON import or raw diagnostic download as potentially sensitive.
+
+**Hosted release.** Start without sample targets. Authenticate through Microsoft, allow up to 24 hours per bounded recent search and use only available evidence. Do not promise 14 days of retention. Demo identities, local trace-file import, raw diagnostic downloads, persistent browser notes, synthetic activity and access simulators are excluded. Only policy-approved sanitized JSON can carry trace-derived evidence outside the service. Configuration exchange has a separate, restricted schema. Do not display a local-only processing claim in the hosted app.
 
 ### What complete investigation means
 
@@ -107,12 +124,12 @@ An administrator opens **Missing callers**. The viewer shows one depth-3 excepti
 1. Alex selects **Add environment** from the empty state, the top-bar selector or **Environments**. Alex chooses the customer directory and signs in with Microsoft as an authorized member or guest.
 2. Studio discovers eligible environments in that directory. Alex selects **Contoso · Sandbox**. Studio checks the organization and trace read permission automatically. A successful empty result means the environment can be opened.
 3. Alex reviews the account, customer, URL and classification and selects **Open environment**. Studio creates one private card and opens Trace Explorer. No manual test or naming step is required.
-4. In a second tab Alex chooses **Switch account** on the same card and selects a different approved identity. Only that tab changes on successful Open. The original tab retains its own selection and identity. Opening the same organization again reuses the card.
+4. In a second tab Alex chooses **Accounts** on the same card or the header account switcher and selects a different approved identity. Only that tab changes on successful Open. The original tab retains its own selection and identity. Opening the same organization again reuses the card.
 5. Selecting **Contoso · Production** prompts Alex to confirm the exact target and account with **Open production**. Cancel leaves the authorized sandbox investigation intact. An unclassified environment receives the same protection.
 
 ### E. Work across customer directories
 
-1. In the [offline reference](../examples/Studio-Environment-Preview.html), open **Environments**. Alex Morgan is a Contoso member and a guest in **Fabrikam · Development**. Switch to Fabrikam. The sidebar, header, account indicator and investigation all change together.
+1. In the [v4 prototype](../Dataverse-Studio-v4.html), open **Environments**. Alex Morgan is a Contoso member and a guest in **Fabrikam · Development**. Switch to Fabrikam. The sidebar, header, account indicator and investigation all change together.
 2. Choose **Add environment** and select **Northwind · Sandbox**. In the demo, choose Sam Davis to see a denied trace read. Choose another account and open as Alex. The denial leaves Fabrikam intact until the successful switch. The demo uses a sample customer before account selection. Live discovery requires the selected customer's Microsoft sign-in first.
 3. For a live directory requiring approval, the user shares the customer-specific instructions with its administrator. Approval permits a retry. The intended user authenticates again and passes the environment and trace checks. Other customers remain usable throughout.
 4. When a colleague sends a Fabrikam investigation link, match the exact target under the recipient's own identity. A similarly named environment in another tenant cannot satisfy the link.
@@ -120,6 +137,18 @@ An administrator opens **Missing callers**. The viewer shows one depth-3 excepti
 ### F. Navigate directly to a failure
 
 In the UI example, select **Update account** and inspect **ValidateAddress** at depth 3. **Inspect** reveals the Exception tab and puts the failure text in view. Move between **Waterfall**, **Operation tree** and **Executions** without losing the selected execution. Use **Context** for identifiers and **Evidence** for the basis of a relationship. Enhanced sample spans must never appear as observed Dataverse facts without equivalent source evidence.
+
+### G. Reuse an incident search
+
+A developer filters on the account table, a captured assembly version, a coverage state and a minimum execution duration. They name the view, mark it as a favorite and make it their default for this environment and account. Reopening runs a new search with the same criteria. Switching to a support account reveals only that account's views and permissions. Returning to the original account restores its default. A direct link or saved investigation opens its selected execution first.
+
+### H. Compare a failed update with a healthy run
+
+From **Update account**, the developer sees an address-service response at +614 ms in the instrumented **Events** tab. In **Compare**, they select the earlier healthy update of the same table. The earlier 2.4.0 sample spans 388 ms. The failing 2.4.1 sample spans 920 ms, an increase of 532 ms. They inspect timing changes and any added or removed calls. The result identifies where to investigate. It cannot establish that a release caused a failure.
+
+### I. Practice with sample evidence
+
+A new user searches the **Scenario library** for “retry”, opens the rate-limit scenario and checks the failed attempt and the subsequent asynchronous completion separately. The user can return to the library for an ambiguous caller or a truncated log. The library may show other simulated targets, but opening one still follows the environment review and account checks. Imported logs never become teaching content.
 
 ## 5. Functional requirements
 
@@ -198,6 +227,39 @@ Microsoft documents that users without the System Administrator role receive nul
 | P40 | Must | Show Correlation groups, Observed executions, Groups with exceptions and P95 execution duration above scoped filters. Selecting a hit opens the split investigation. Inspect reveals the selected exception and moves focus to its details. Trace messages, Exception, Context and Evidence remain reachable for applicable rows. Explain unavailable text. |
 | P41 | Must | At laptop width keep the list and investigation side by side. At narrow width stack or progressively reveal them with an accessible return to the same list position. Preserve active customer, identity, selection, readable timing, visible keyboard focus and essential actions in both themes. Never rely on color or hover alone. |
 
+### Consolidated workspace requirements
+
+| ID | Priority | Acceptance criteria |
+| --- | --- | --- |
+| P42 | Must | Use adjacent environment and account controls. Show classification and the active identity in text. Search cards by alias, customer, tenant, host or account. Allow tenant filtering, private aliases and favorites without changing verified target identity. |
+| P43 | Must | Keep reusable account choices inside the environment. Show the current account separately from remembered accounts, with access level and member or guest status where known. Verify a new selection before changing tab context. Account sign-out and forgetting an account each explain the affected access. Neither chooses a fallback principal. |
+| P44 | Must | **Test** reports the intended target and account, metadata availability, diagnostic text permissions and capture status separately. Indicate unknown, unavailable and denied outcomes. Testing cannot open a workspace, expose diagnostic bodies or grant access. Automatic verification still runs on Open. |
+| P45 | Should | Offer an owner-private record of recent environment actions and results. Limit fields and retention. Transfer a configuration template containing only format, version, label, tenant hint and environment origin. Require review and normal verification. Exclude accounts, secrets, claims, favorites, session data and trace content. |
+| P46 | Must | Evaluate all execution filters on a single visible execution before grouping. Include assembly version and coverage when supported, with explicit unknowns. A trace cannot inherit another row's depth, table, duration, mode, version or exception. Expanding the correlation must keep summary and report counts unchanged. |
+| P47 | Must | **Saved views** supports up to 30 named views per account and environment, favorites and one optional default. Names must be unique within that scope ignoring case and contain 1–80 characters after trimming. Preserve all accepted filter values, time mode and sort. Apply against fresh data. Never persist a report subset. Explain excluded criteria before saving and require confirmation for any exclusion. |
+| P48 | Must | Where authorized evidence exists, support business reference search, record and customer context, initiating user, async job, captured version and timestamped events. Show source and missing-field state. Keep raw trace text separate. Never fabricate event times, reconstruct missing trace lines or substitute current registration for a historical version. |
+| P49 | Must | Compare two distinct visible correlations under the same active environment, account and policy. Require matching root message, primary table and known execution mode, plus compatible evidence coverage. Show why no comparison is possible. Never combine unrelated records into one graph. |
+| P50 | Must | Display both durations and exception counts subject to policy, separate sync and async timing, align waterfalls and show version changes, added and removed calls and duration differences. Match full type, operation, table, mode and occurrence. Preserve unknown timing. Explain limitations when repeated calls or incomplete evidence make pairing uncertain. |
+| P51 | Must | Reopen the original bookmarked execution when available. Scope investigations, notes where enabled, view names, defaults, view favorites and badge counts to the authorized environment and principal. Clear comparison, drafts, list and cached details on successful scope changes. No fallback to a different user or record. |
+| P52 | Must for demo | Provide 15 searchable guides with current or all sample environment scope, explicit evidence limitations and a route to the associated investigation. Retain the native fixtures, rate-limit cluster and sample activity control. Keep simulation and imported datasets separate from live access. |
+
+**Saved search privacy.** The offline demo allows a nonempty search value to be remembered only by explicit choice. Warn that this stores it locally. For live data, keep permitted structured criteria in the owner's secured service-side preferences. Never persist exception phrases, free-text queries, raw trace IDs, organization identifiers copied from searches or customer data in the view. A live user can omit unsupported values explicitly or cancel. A view cannot broaden a restricted search silently. Use opaque scope keys for ownership.
+
+### Application access for interactive investigations
+
+These requirements extend the Microsoft sign-in flows in P25, P34 and AT22. Microsoft remains the Studio sign-in method. The investigator chooses who reads Dataverse after signing in. [Feature 005](../specs/005-application-access/spec.md) defines verification and release evidence.
+
+| ID | Priority | Acceptance criteria |
+| --- | --- | --- |
+| P53 | Must | One private environment card supports Microsoft, direct application and assigned application access. Show the acting identity and effective permissions in the tab. Discovery remains mandatory for the Microsoft path. |
+| P54 | Must | Allow a resource tenant, commercial environment URL and application ID without personal discovery. Verify the organization, application user, policy and metadata read before review. Failed or abandoned setup preserves other authorized work. |
+| P55 | Must | Accept a secret or password-protected PFX in authenticated setup on both host types. Offer approved local certificates only where the process can use them, and approved Key Vault signers where configured. Remember is an explicit personal choice. Forgetting a credential keeps the card. |
+| P56 | Must | A verified human System Administrator can enroll and rotate an application, require assignment in one environment and nominate scoped Access Managers. Managers can grant and withdraw access within a ceiling. Assignment uses the recipient’s Studio tenant and object IDs. |
+| P57 | Must | Apply Metadata, Classify or Detail per investigator and application, capped by customer policy and Dataverse. Reject revoked and superseded access, including direct attempts for the same person and app. Management alone grants no diagnostic access. |
+| P58 | Must | Switch only clears the investigation. Switch and reopen carries just the current correlation within the same verified environment. Reconnect pins this tab’s caller. Keep diagnostic text out of automatic reloads. |
+
+The first increment requires an interactive owner. Background jobs, scheduled reports and unattended connections remain outside its scope.
+
 ## 6. Reporting definitions
 
 | Report | Population and calculation | How to use it |
@@ -210,6 +272,8 @@ Microsoft documents that users without the System Administrator role receive nul
 All counts describe the loaded sample. A filter that highlights rows inside the investigation leaves the report population unchanged. A new search or refresh establishes a new revision.
 
 For the four summary cards use the current search revision. Count distinct nonempty correlation IDs, distinct matching trace rows, and distinct known correlations with at least one checked exception, respectively. Disclose uncorrelated rows separately. Indicate partial checks and show **Unavailable** when classification is forbidden. Use nearest-rank p95 over valid matching execution durations with at least 20 samples. Label a mixed-mode summary and keep the by-mode breakdown available. Otherwise show **Insufficient data**. No card includes context added only during expansion.
+
+**Comparison arithmetic.** Label one investigation as baseline and the other as comparison. Report the signed change as comparison minus baseline. A baseline of 80 ms and a comparison of 120 ms produce +40 ms (+50%). With a zero baseline, show the absolute change and suppress the percentage. Unknown durations or missing counterparts have no difference. Compute synchronous windows independently for each side. Never sum nested calls or attribute asynchronous delay to the synchronous request. State the number of timed, untimed and unmatched calls.
 
 ## 7. Quality requirements and pilot measures
 
@@ -224,6 +288,8 @@ The following are proposed targets, with no measured baseline yet. The pilot sho
 | Q05 | Privacy and isolation | Zero unauthorized text, cross-user responses or forbidden export fields across access tests. No secrets, trace text or raw search values in telemetry, persistent browser storage or error reports. |
 | Q06 | Recoverability | Cancel, throttling, page failure, stale refresh, expiry and revoked access tests all reach their documented outcomes. An investigator can restart an expired investigation without signing in again if the identity session remains valid. |
 | Q07 | Public launch qualification | Record passing member and guest journeys against at least two independently administered Entra tenants, including a tenant requiring admin approval. Zero cross-customer disclosures or wrong-target reads in success, failure and race tests. |
+| Q08 | Reproducibility | All accepted view fields survive save and reopen within scope. Zero mixed-account preferences or comparison inputs. Invalid selections cannot trigger a broader query. |
+| Q09 | Diagnostic integrity | Matching, repeated, missing and zero-duration comparison fixtures yield exact expected values. All 15 guides open the intended synthetic investigation or an explicit access prompt. Distinguish offline tests from live evidence. |
 
 Measure task duration from the first usable search screen until the tester explains the evidence. Alternate task order across testers to reduce learning bias. Record task outcomes without collecting customer log contents. Capture technical timings from user action to usable result, retaining errors and timed-out requests in a separate failure count.
 
@@ -259,14 +325,30 @@ Use the [synthetic fixtures](../examples/trace-cases.json) for deterministic che
 | AT24 | Open a customer link as a recipient with only a same-named target in another directory. Retry with a verified match, then retire the target. | No fallback by label or active account. Only the verified match can reopen. A retired reference discloses no target information. |
 | AT25 | Trigger MFA, withdraw a tenant grant, detect denial, then forget that customer and sign out of Studio. | Reauthentication preserves identity. Denial stops affected reads and pending exports across tabs. Unrelated environments remain usable until Studio sign-out. Forgetting removes personal references. |
 | AT26 | Review the public consent screens, permissions and privacy disclosures with a customer administrator. Exercise the support and offboarding instructions. | Both app identities and actual requested permissions match the published guide. The customer can identify and disable the appropriate grant. Evidence records no tokens or diagnostic content. |
-| AT27 | Walk the reference at 1366 × 768. Switch Contoso to Fabrikam, add Northwind, deny Sam, then open as Alex. In the Contoso example select Update account and Inspect ValidateAddress. | Every target indicator agrees. Denial leaves the current tab intact. On return to Contoso the selected exception is in view, and all three investigation views retain selection. |
+| AT27 | Walk the reference at 1366 × 768. Switch Contoso to Fabrikam, add Northwind Sandbox, deny Sam, then open as Alex. In the Contoso example select Update account and Inspect ValidateAddress. | Every target indicator agrees. Denial leaves the current tab intact. On return to Contoso the selected exception is in view, and all three investigation views retain selection. |
 | AT28 | Repeat the essential journey by keyboard in light and dark themes at 200% zoom and at 320 CSS pixels. Exercise Quick find, a denied sign-in, cancellation and Back. | The active target and account remain discoverable. No missing actions, clipped essential controls or focus traps. A screen reader announces changes. Returning restores focus and position within the same scope. |
+| AT29 | Search saved environments by URL, tenant and account, star a favorite and rename it to a colliding alias. Switch between a member and guest in separate tabs. | Each card still identifies the correct tenant and verified host. Risk confirmation uses the real target. Neither account selection nor evidence crosses tabs. |
+| AT30 | Test an account with metadata access only, an empty permitted table and a denied read. Sign out or forget one account. | Distinguish all states without reading bodies. No tab switches during Test. A removed account loses affected access without replacing it. |
+| AT31 | Export and reopen a template. Alter the tenant, supply an unknown host, inject an account and inspect Activity log. | Preview only approved configuration fields. Reject unsafe targets and disregard untrusted grants. No automatic sign-in. History shows safe action metadata for its owner. |
+| AT32 | Save a private note and view under one identity, then open the same organization as another account. Return to the original identity. | The second account sees no prior titles, notes, views, defaults, counts or selection. The first can reopen only its own still-authorized references. |
+| AT33 | Search for `NormaliseContact` with minimum depth 3 in the nested validation example. Then search for `ValidateAddress` at depth 3. | The depth-2 row cannot match through a sibling. The depth-3 hit opens six executions. Only the matching row contributes to the selected search and analytics sample for that group. |
+| AT34 | Save account table, captured version, coverage, time range, mode, depth and sort. Make the view a favorite and default. Reload, reopen and follow a direct link. | The view restores each accepted field and runs a fresh search. A specific link takes precedence. The view cannot restore a report subset, hidden field or prior session handle. |
+| AT35 | Inspect the sample address validation, then a native log without events and the same sample with restricted detail. | The instrumented run shows HTTP 422 at +614 ms relative to execution start. Native logs have no invented chronology. Restricted users see no hidden events, protected business context or snippets. |
+| AT36 | From the failed Update account, compare the healthy baseline. Try a sales-order update, different account, different mode or incompatible capture. | Only compatible candidates appear. Comparison uses full type and repeated-call order. The expected version change is visible when captured. An empty candidate set has a clear explanation. |
+| AT37 | Compare calls of 80 and 120 ms, a zero baseline, missing timing, an unmatched plug-in and a delayed background job. | Show +40 ms and +50% for the timed pair. Suppress invalid percentages and differences. Added or removed calls are explicit. The sync window excludes background delay. |
+| AT38 | Bookmark the second exception, switch screens and reopen. Withdraw access or remove the row during a comparison. | Selection resolves by execution identity. Unavailable evidence is cleared. A late response cannot repopulate either side or select another user's bookmark. |
+| AT39 | Open all 15 guides, search “retry”, use current and all sample targets, and try an example under another account. | The intended guide and evidence are reachable with access checks. Unknowns remain visible. No guide enumerates a local import or requests a live trace. |
+| AT40 | Refresh the sample environment, test the 14-day archive and inspect the hosted build configuration. | New samples affect only that environment. Recent searches still default to 15 minutes. No hosted sample reader, synthetic identities, raw downloads or increased live retention. |
+| AT41 | Add a direct application outside personal discovery. Cancel once, then verify and open. | The previous authorized tab survives cancellation. Only the confirmed application reads metadata. SP01–SP04. |
+| AT42 | Test all supported signers. Rotate one, forget another and restart. | Temporary credentials disappear. Saved credentials remain bound to their authorized target and current version. SP05–SP08. |
+| AT43 | Assign two people different levels. Downgrade one while viewing detail. | Shared and direct access respect the same cap. Pending reads and stale management actions fail safely. SP09–SP12. |
+| AT44 | Switch and reconnect in two tabs and qualify in independent directories. | Each tab keeps its own verified identity. Results are freshly authorized. Release requires the full SP13–SP18 evidence. |
 
 ## 9. Rollout and decisions
 
 | Milestone | Evidence needed to proceed |
 | --- | --- |
-| Synthetic review | Compare shell, cards and drill-down with the approved preview at desktop and mobile widths. Support and engineering can explain all four cases. The selected record survives a change in caller evidence. |
+| Synthetic review | Compare the P0, P1 and P2 workflows against v4 on desktop and mobile. Explain the four native fixtures and demonstrate the guided scenarios. Verify scope changes, saved-view reloads, event provenance and comparison math with AT29–AT40. |
 | Two authorized customer test tenants | Prove independent onboarding, consent and refusal, guest access and denial, recovery and revocation. Verify the native schema, role behavior, ordering, time precision, capture modes and asynchronous evidence. Restore any temporary administrative setting. Disable caller suggestions if precision is inconclusive. |
 | Cross-tenant pilot | All Must requirements and quality gates including Q07 have recorded evidence. Conditional features are either verified or visibly disabled. Product, security and operations reviewers accept the remaining limitations. |
 | Public release | Review pilot task results, latency distributions, access denials, throttling and unresolved links. Verify the publisher, customer guide and data handling commitments. Resolve release blockers and document support ownership and rollback. |
@@ -278,7 +360,7 @@ Use the [synthetic fixtures](../examples/trace-cases.json) for deterministic che
 | Launch boundaries | Cross-tenant access is required. Hosted web, commercial cloud and organizational accounts are proposed implementation limits. | Product and identity leads validate supported account types and hosting regions before customer onboarding. |
 | Diagnostic text | Metadata by default. Classification, details and export require separate policies. | Security and environment administrators before any live text processing. |
 | Timing inference | Disabled in a new environment until bounds are justified. | Plug-in engineers during the controlled sandbox experiment. |
-| Data retention | No historical trace store. Live links may expire. | Operations and privacy reviewers before promising historical reports. |
+| Data retention | No historical trace store. Live links may expire. Define deletion and retention of private saved filters, labels, account hints and workspace activity before the pilot. | Operations and privacy reviewers before promising historical reports. |
 | Load limits | Up to 1,000 automatic rows per investigation and 5,000 interactive rows after continuation. | Platform owner after representative load tests, including throttled responses. |
 
-**Release blockers** include missing cross-tenant evidence, unverified publisher identity, unsafe consent handling, a wrong-tenant request or misleading active customer indicator, unauthorized visibility, a misleading definitive caller, silent truncation, materially wrong metrics, or any Dataverse write initiated by the explorer. A failed timing experiment disables suggestions. It need not prevent shipping the observed request and depth views.
+**Release blockers** include missing cross-tenant evidence, unverified publisher identity, unsafe consent handling, a wrong-tenant request or misleading active customer indicator, unauthorized visibility, a misleading definitive caller, silent truncation, cross-account notes or defaults, materially wrong metrics or misleading comparisons, or any Dataverse write initiated by the explorer. A failed timing experiment disables suggestions. It need not prevent shipping the observed request and depth views.

@@ -1,0 +1,540 @@
+/* Shared surfaces and responsive trace detail */
+html[data-theme="dark"] {
+    --muted: #9fb2bf;
+    --secondary: #bacad5;
+}
+
+html[data-theme="light"] {
+    --muted: #596d7f;
+    --secondary: #455e74;
+}
+
+.main-content .correlation-id, .main-content .trace-summary,
+.main-content .panel-heading strong, .main-content .finding-banner strong,
+.main-content .finding-banner span, .main-content .inspector-tabs > button,
+.main-content .graph-toolbar .segmented button, .main-content .trace-card-top strong,
+.main-content .node-label > span, .main-content .node-depth {
+    font-size: 12px;
+}
+
+.main-content .correlation-id code, .main-content .source-chip, .main-content .depth-chip,
+.main-content .bar-duration, .main-content .panel-heading select, .main-content .timeline-axis span {
+    font-size: 11px;
+}
+
+.main-content .page-heading p, .main-content .inspector-heading strong, .main-content .title-with-badge h2 {
+    font-size: 14px;
+}
+
+.main-content .title-with-badge h2 {
+    font-size: 17px
+}
+
+.main-content .correlation-id code {
+    overflow-wrap: anywhere
+}
+
+.main-content .trace-summary, .main-content .investigation-title,
+.main-content .trace-summary span, .main-content .title-with-badge {
+    min-width: 0;
+    flex-wrap: wrap
+}
+
+.main-content .inspector-heading strong {
+    overflow-wrap: anywhere
+}
+
+.main-content .trace-summary .source-chip {
+    white-space: nowrap
+}
+
+.main-content .results-meta span, .main-content .correlation-id,
+.main-content .trace-summary, .main-content .bar-duration {
+    color: var(--secondary)
+}
+
+.main-content .trace-summary strong {
+    color: var(--strong)
+}
+
+.main-content .evidence-links button {
+    margin-bottom: 4px
+}
+
+.main-content .panel-heading select {
+    max-width: 118px
+}
+
+.main-content .timeline-bar.operation-bar > span {
+    font-size: 10px
+}
+
+html[data-theme="dark"] .bar-duration,
+html[data-theme="dark"] .operation-row .bar-duration {
+    color: #d6e4ed
+}
+
+@media (max-width: 600px) {
+    .main-content .page-heading p {
+        font-size: 12px
+    }
+
+    .main-content .correlation-id code {
+        font-size: 10px
+    }
+
+    .main-content .graph-toolbar .segmented button {
+        font-size: 10px
+    }
+
+    .main-content .graph-toolbar .segmented {
+        width: 100%
+    }
+
+    .main-content .graph-toolbar .segmented button {
+        justify-content: center;
+        flex: 1 1 auto;
+        white-space: nowrap;
+        padding-inline: 5px
+    }
+
+    .main-content .trace-summary {
+        gap: 8px
+    }
+
+    .main-content .inspector-tabs {
+        flex-wrap: wrap
+    }
+
+    .main-content .inspector-tabs > button {
+        font-size: 11px
+    }
+
+    .main-content .title-with-badge h2 {
+        font-size: 15px
+    }
+}
+
+:root {
+    --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "Cascadia Mono", "Consolas", monospace
+}
+
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent
+}
+
+.main-content, .app-shell, .investigation-panel, .trace-list-panel, .modal-body, .query-toolbar {
+    min-width: 0
+}
+
+.main-content {
+    max-width: 1920px;
+    width: 100%;
+    margin-inline: auto
+}
+
+.topbar {
+    z-index: 21
+}
+
+button, select {
+    touch-action: manipulation
+}
+
+.main-content .heading-actions .btn, .env-hint, .results-meta span, .trace-card-top strong, .trace-card-bottom, .trace-card-id .mono, .scenario-label, .exec-grid, .btn, .menu, .node-label, .tree-row-details, .inspector-tabs button, .metric-foot, .graph-footer, .setting-row p {
+    font-size: 12px
+}
+
+.title-row h1 {
+    letter-spacing: -.8px
+}
+
+.eyebrow, .nav-caption {
+    letter-spacing: 1.45px;
+    font-weight: 600
+}
+
+.sidebar .nav-item {
+    font-size: 13px
+}
+
+.sidebar .nav-caption {
+    font-size: 10px
+}
+
+.topbar .command-trigger, .topbar .breadcrumb, .workspace-switch, .sidebar .profile, .sidebar .local-notice p, .sidebar .local-notice strong {
+    font-size: 12px
+}
+
+.trace-card-id .mono, .trace-card-bottom, .scenario-label, .results-meta span, .trace-card-top time, .expansion-note, .coverage-note, .graph-footer {
+    font-size: 11px
+}
+
+.trace-card .scenario-label, .trace-card-id .mono, .trace-card-top time {
+    color: var(--secondary)
+}
+
+.trace-card .trace-card-top strong, .investigation-header h2, .environment-card h2 {
+    color: var(--strong)
+}
+
+.select-wrap select, .query-toolbar .search-field input {
+    font-size: 12px
+}
+
+.query-toolbar .icon-btn {
+    flex-shrink: 0
+}
+
+.trace-card.selected {
+    background: var(--accent-soft)
+}
+
+.expansion-note, .ingest-meta {
+    margin: 0 15px 12px;
+    color: var(--secondary);
+    line-height: 1.5
+}
+
+.expansion-note {
+    padding: 7px 10px;
+    border-left: 3px solid var(--accent);
+    background: var(--surface-alt)
+}
+
+.ingest-meta {
+    margin: 10px 0;
+    font-size: 12px
+}
+
+.filter-grid, .range-fields {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 14px;
+    margin-top: 10px;
+    border-radius: 8px
+}
+
+.filter-grid label, .range-fields label {
+    font-size: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    color: var(--secondary);
+    max-width: 100%
+}
+
+.filter-grid input, .range-fields input, .filter-grid select {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    border-radius: 6px;
+    min-width: 0;
+    color: var(--text);
+    font-size: 12px
+}
+
+.filter-grid input[type=number] {
+    width: 75px
+}
+
+.filter-grid select {
+    max-width: 218px
+}
+
+.results-meta {
+    min-height: 23px;
+    margin: 8px 0 11px;
+    color: var(--secondary);
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px
+}
+
+.results-meta .btn {
+    min-height: 24px;
+    padding: 2px 5px
+}
+
+.exec-grid {
+    border-collapse: collapse;
+    text-align: left;
+    width: 100%
+}
+
+.exec-grid th {
+    font-size: 10px;
+    text-transform: uppercase;
+    color: var(--secondary);
+    background: var(--surface-alt);
+    position: sticky;
+    top: 0;
+    white-space: nowrap
+}
+
+.exec-grid td, .exec-grid th {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--border)
+}
+
+.exec-grid td:first-child {
+    padding-left: 14px
+}
+
+.exec-grid td button {
+    color: var(--accent);
+    font-weight: 600;
+    text-align: left;
+    max-width: 220px;
+    overflow-wrap: anywhere
+}
+
+.exec-grid tr.picked {
+    background: var(--accent-soft)
+}
+
+.exec-grid tr.picked td:first-child {
+    box-shadow: inset 3px 0 var(--accent)
+}
+
+.node-label span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
+}
+
+.graph-table-header, .bar-duration, .bar-duration.inside-end, .timeline-axis {
+    font-size: 10px;
+    color: var(--secondary)
+}
+
+.timeline-bar.operation-bar {
+    min-height: 6px
+}
+
+.inspector-content, .inspector-content .log-line, .inspector-content .log-text, .inspector-content .kv-item dd, .inspector-content .evidence-detail p, .inspector-content .exception-stack {
+    font-size: 12px
+}
+
+.inspector-content .log-line, .inspector-content .log-text {
+    line-height: 1.65
+}
+
+.execution-inspector:focus, .investigation-header:focus {
+    outline: 0
+}
+
+.execution-inspector:focus-visible {
+    box-shadow: inset 3px 0 var(--accent)
+}
+
+.error-nav, .evidence-links {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px
+}
+
+.error-nav {
+    justify-content: flex-end;
+    margin-bottom: 12px;
+    color: var(--secondary)
+}
+
+.error-nav button {
+    min-height: 26px;
+    padding: 0 7px
+}
+
+.evidence-links button {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 10px;
+    border-radius: 5px;
+    text-align: left;
+    overflow-wrap: anywhere
+}
+
+.evidence-links {
+    margin: 12px 0
+}
+
+.modal .env-options {
+    margin: 10px 0
+}
+
+.modal .env-options .pick-option {
+    padding: 10px
+}
+
+.fixture-chooser {
+    border-top: 1px solid var(--border);
+    margin: 18px 0 4px;
+    padding-top: 14px
+}
+
+.fixture-chooser p {
+    margin: 5px 0 10px;
+    color: var(--secondary)
+}
+
+.fixture-chooser button {
+    margin: 3px 5px 3px 0
+}
+
+.summary-preview {
+    padding: 15px;
+    max-height: 36vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    font: 12px/1.65 var(--mono);
+    color: var(--secondary)
+}
+
+.mobile-back, .side-overlay {
+    display: none
+}
+
+@media (min-width: 1280px) {
+    .explorer-workspace {
+        grid-template-columns:minmax(292px, 24%) minmax(0, 1fr)
+    }
+
+    .trace-card {
+        padding-block: 14px
+    }
+
+    .graph-row .node-label, .inspector-heading strong {
+        font-size: 12px
+    }
+
+    .graph-label {
+        min-width: 0
+    }
+}
+
+@media (max-width: 800px) {
+    .mobile-back {
+        display: block;
+        color: var(--accent);
+        font-size: 12px;
+        padding-bottom: 8px
+    }
+
+    .query-toolbar .search-field {
+        min-width: 100%
+    }
+
+    .query-toolbar {
+        flex-wrap: wrap;
+        display: flex
+    }
+
+    .trace-card-id .mono, .trace-card-bottom, .scenario-label, .results-meta span {
+        font-size: 10px
+    }
+
+    .sidebar.open + .side-overlay {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 25;
+        background: #17252d75
+    }
+
+    .filter-grid > * {
+        flex: 1 1 138px;
+        min-width: 0
+    }
+
+    .filter-grid select {
+        width: 100%
+    }
+
+    .filter-grid label {
+        justify-content: space-between
+    }
+
+    .results-meta span {
+        flex-wrap: wrap
+    }
+
+    .results-meta {
+        padding-block: 7px
+    }
+
+    .graph-toolbar {
+        flex-wrap: wrap;
+        height: auto;
+        gap: 6px
+    }
+
+    .heading-actions .btn, .segmented button, .inspector-tabs button {
+        font-size: 11px
+    }
+
+    .graph-tools {
+        margin-left: auto
+    }
+}
+
+@media (max-width: 500px) {
+    .query-toolbar {
+        gap: 6px
+    }
+
+    .query-toolbar .icon-btn {
+        display: none
+    }
+
+    .query-toolbar select, .query-toolbar button.btn {
+        font-size: 11px
+    }
+
+    .query-toolbar select {
+        padding-left: 6px;
+        padding-right: 17px
+    }
+
+    .query-toolbar .select-wrap {
+        flex: 1;
+        min-width: 0
+    }
+
+    .query-toolbar select {
+        width: 100%
+    }
+
+    .query-toolbar .btn {
+        padding-inline: 8px;
+        gap: 4px
+    }
+
+    .graph-footer {
+        flex-wrap: wrap;
+        height: auto;
+        gap: 8px
+    }
+
+    .log-search {
+        max-width: 120px
+    }
+
+    .heading-actions {
+        flex-wrap: wrap
+    }
+}

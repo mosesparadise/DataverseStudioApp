@@ -367,3 +367,12 @@ FodyWeavers.xsd
 # Local HTTP client credentials
 http-client.private.env.json
 http-client.env.json.user
+
+node_modules/
+src/Studio.Client/dist/
+*.pfx
+*.pem
+*.db
+.env*
+**/appsettings.Local.json
+.playwright-cli/

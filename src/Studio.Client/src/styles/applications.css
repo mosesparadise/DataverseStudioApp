@@ -1,0 +1,76 @@
+.app-methods {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 4px;
+    gap: 3px;
+    border-radius: 10px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    margin: 10px 0 18px;
+}
+
+.app-methods button {
+    background: transparent;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--secondary);
+    border-radius: 7px;
+    padding: 9px 4px;
+    line-height: 1.4;
+}
+
+.app-methods button[aria-pressed=true] {
+    color: var(--accent);
+    background: var(--surface);
+    box-shadow: 0 1px 4px #1725351f;
+}
+
+.app-methods button:hover { color: var(--accent) }
+
+.app-fields, .app-grant, .app-target {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.app-target { gap: 5px; font-size: 15px }
+.app-fields h3, .app-fields p, .app-fields dl, .app-fields .live-check, .app-fields .live-notice { margin: 0 }
+.app-fields p, .app-fields .live-input { font-size: 13px }
+.app-fields h3 { font-size: 14px }
+.app-fields small, .app-grant small { font-size: 12px; color: var(--secondary); line-height: 1.5 }
+.app-fields input[type=file] { padding: 7px }
+.app-fields input[readonly] { background: var(--surface-alt) }
+.app-fields summary { color: var(--accent); cursor: pointer; font-weight: 600 }
+.app-fields summary + p { margin: 8px 0 0 }
+.app-fields .live-check { align-items: start }
+.app-fields .live-check input { flex-shrink: 0 }
+.app-fields .btn { white-space: normal; height: auto; min-height: 36px }
+.app-fields > .app-block, .app-managed { background: var(--surface-alt); padding: 14px; border-radius: 8px }
+.app-block > p { margin: 7px 0 10px }
+.app-grant { gap: 5px; border-top: 1px solid var(--border); padding-block: 12px 6px }
+.app-grant > .btn { justify-self: start }
+.app-actions, .app-managed { display: flex; flex-wrap: wrap; gap: 8px }
+.app-managed { margin-bottom: 18px; align-items: center }
+.app-managed h2 { font-size: 13px; margin-right: 10px }
+.app-managed .btn { white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 34px }
+.live-dialog .modal-body { overflow-wrap: anywhere }
+.live-dialog .modal-body > .live-notice { margin-bottom: 14px }
+.live-dialog .modal-body > p { margin-block: 10px }
+.live-dialog .modal-body > .live-facts { margin-block: 12px 18px }
+.v4-card .env-person-details { overflow-wrap: anywhere; white-space: normal }
+
+@media (max-width: 480px) {
+    .app-methods { grid-template-columns: minmax(0, 1fr) }
+    .app-fields .live-input input, .app-fields .live-input select { font-size: 16px }
+    .live-dialog .modal-header, .live-dialog .modal-body, .live-dialog .modal-footer { padding: 12px }
+    .live-dialog .modal-footer .btn { min-height: 34px; white-space: normal; height: auto; padding: 6px 9px }
+}
+
+@media (max-height: 390px) {
+    .live-dialog[open] { display: block; overflow-y: auto }
+}
