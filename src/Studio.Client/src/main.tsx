@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import type {Card, Management, Page, Session, TraceApi} from './contracts';
 import {StudioError, reason, request, session, startChallenge, tabIdentity} from './api';
+import {sessionClock, sessionExpiry} from './sessionExpiry';
 import {Shell, Welcome} from './Shell';
 import {EnvironmentDialog, Environments, type AccessFlow, type Action, type Flow, type Manage} from './Environments';
 import {AccessDialog, type AdminApi} from './AccessDialog';
@@ -31,14 +32,27 @@ function App({tab}: { tab: string }) {
     const [switched, start] = useState<{reopen?: string; awaitingReview?: boolean}>();
     const [dark, theme] = useState(() => localStorage.getItem('studio.theme') === 'dark');
     const version = useRef(0), scope = useRef<string | undefined>(undefined);
+    const [expired, setExpired] = useState(false);
+    const [expiry] = useState(() => sessionExpiry(() => {
+        ++version.current;
+        scope.current = undefined;
+        setExpired(true);
+        update(undefined);
+        dialog(undefined);
+        start(undefined);
+        setBusy(false);
+        fail('');
+    }));
     useEffect(() => {
         document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     }, [dark]);
     const reload = useCallback(async (problem = '', change?: Switch, background = false) => {
+        if (expiry.expired()) return;
         const key = ++version.current;
         try {
-            const next = await session(tab);
-            if (key !== version.current) return;
+            const started = sessionClock();
+            const next = await session(tab, expiry.signal);
+            if (key !== version.current || !expiry.accept(started, next.expiresInMs)) return;
             if (!next.authenticated || scope.current !== next.active?.scope) {
                 const active = next.active;
                 const expected = change && active && sameTarget(change.verified, active) &&
@@ -62,13 +76,19 @@ function App({tab}: { tab: string }) {
                 fail(reason(e))
             }
         }
-    }, [tab]);
+    }, [tab, expiry]);
     useEffect(() => {
-        void reload()
-    }, [reload]);
+        void reload();
+        window.addEventListener('focus', expiry.expired);
+        return () => {
+            window.removeEventListener('focus', expiry.expired);
+            expiry.dispose();
+        };
+    }, [reload, expiry]);
     useEffect(() => {
         const application = s?.active?.method === 'assigned' || s?.active?.method === 'direct';
         function check() {
+            if (expiry.expired()) return;
             if (!document.hidden && !busy && (application || (!flow && !s?.pending))) void reload('', undefined, true)
         }
 
@@ -91,7 +111,7 @@ function App({tab}: { tab: string }) {
             channel?.removeEventListener('message', changed);
             document.removeEventListener('visibilitychange', check);
         };
-    }, [reload, busy, flow, s?.pending, s?.active?.method]);
+    }, [reload, busy, flow, s?.pending, s?.active?.method, expiry]);
     const admin = useCallback<AdminApi>(async (target, signal, change) => {
         const {tenantId, organizationId} = target;
         try {
@@ -120,15 +140,19 @@ function App({tab}: { tab: string }) {
             throw e;
         }
     }, [tab, s?.csrf, s?.active?.scope, reload]);
+    if (expired) return <main className="live-boot"><Empty title="Session expired" icon="clock">
+        <p>Reload Studio to start a new session.</p>
+        <Btn icon="refresh" onClick={() => location.reload()}>Reload Studio</Btn>
+    </Empty></main>;
     if (!s) return <Boot error={error}/>;
     const action: Action = async (path, body = {}, reopen) => {
-        if (busy) return;
+        if (busy || expiry.expired()) return;
         setBusy(true);
         fail('');
         const key = ++version.current;
         try {
-            const result = await request<{ redirect?: string }>(tab, path, body, s.csrf, s.active?.scope);
-            if (key !== version.current) return;
+            const result = await request<{ redirect?: string }>(tab, path, body, s.csrf, s.active?.scope, expiry.signal);
+            if (key !== version.current || expiry.expired()) return;
             if (result?.redirect) {
                 startChallenge(result.redirect);
                 return

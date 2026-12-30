@@ -20,6 +20,7 @@ async page => {
     const state = {
         configured: true,
         authenticated: true,
+        expiresInMs: 3_600_000,
         owner, applications,
         csrf: 'test-csrf',
         environments: [card],

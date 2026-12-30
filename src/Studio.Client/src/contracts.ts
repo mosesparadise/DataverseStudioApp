@@ -26,7 +26,7 @@ export type Card = Target & {
 };
 export type Workspace = Card & { scope: string; capabilities: Capabilities };
 export type Session = {
-    configured: boolean; authenticated: boolean; csrf: string;
+    configured: boolean; authenticated: boolean; csrf: string; expiresInMs?: number;
     owner?: Owner | null;
     applications?: Applications | null;
     environments: Card[]; active: Workspace | null;
