@@ -3,6 +3,22 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
 
+test('the standalone environment preview renders only its six supported pages', () => {
+    const html = readFileSync(new URL('../../examples/Studio-Environment-Preview.html', import.meta.url), 'utf8');
+    const shell = html.slice(html.indexOf('function renderApp(s)'), html.indexOf('function pageHeading('));
+    const pages = ['explorer', 'overview', 'analytics', 'investigations', 'environments', 'settings'];
+    const renderers = Object.fromEntries(pages.map(page => [
+        'render' + page[0].toUpperCase() + page.slice(1), () => page
+    ]));
+    const render = runInNewContext(shell + '\nrenderApp', {
+        sidebar: () => '', topbar: () => '', ...renderers
+    });
+    for (const route of [...pages, 'unknown', 'toString', 'constructor', null]) {
+        const expected = pages.includes(route) ? route : 'explorer';
+        assert.equal(render({route}).match(/<main [^>]*>(.*?)<\/main>/)?.[1], expected);
+    }
+});
+
 // Both standalone demos ship their own code. Run each up to browser startup,
 // with a small initial archive and inert UI hooks.
 function loadDemo(file, storage) {
