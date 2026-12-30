@@ -5,6 +5,13 @@ export const defaultFilters = {
     minDurationMs: '', stepId: '', classify: false
 };
 export type Filters = typeof defaultFilters;
+// Match the API's nullable Int32 fields, including zero-duration executions.
+const maxInt32 = 2_147_483_647;
+export const numericFilters = {
+    minDepth: {min: 1, max: maxInt32},
+    maxDepth: {min: 1, max: maxInt32},
+    minDurationMs: {min: 0, max: maxInt32}
+};
 export const lookupNames: Record<string, string> = {
     typeName: 'Plug-in type',
     correlationId: 'Correlation ID',
@@ -32,7 +39,6 @@ export function buildQuery(f: Filters, now = Date.now()): { path: 'open' | 'sear
         return {path: f.kind === 'requestId' ? 'search' : 'open', body: {[f.kind]: id, classify: f.classify}};
     }
     if (!Object.hasOwn(timeRanges, f.window)) throw new Error('Select a supported time range.');
-    if (f.minDepth && f.maxDepth && Number(f.minDepth) > Number(f.maxDepth)) throw new Error('Maximum depth must be at least the minimum.');
     if (f.stepId && !isGuid(f.stepId.trim())) throw new Error('Enter a valid step ID.');
     const body: Record<string, unknown> = {
         from: new Date(now - Number(f.window) * 60000).toISOString(),
@@ -41,10 +47,19 @@ export function buildQuery(f: Filters, now = Date.now()): { path: 'open' | 'sear
     };
     if (query) body.typeName = query;
     for (const key of ['entity', 'message', 'stepId'] as const) if (f[key].trim()) body[key] = f[key].trim();
-    for (const key of ['mode', 'minDepth', 'maxDepth', 'minDurationMs'] as const) if (f[key]) {
-        if (!/^\d+$/.test(f[key]) || !Number.isSafeInteger(Number(f[key]))) throw new Error('Depth, mode and duration must use whole numbers.');
-        body[key] = Number(f[key]);
+    if (f.mode) {
+        if (f.mode !== '0' && f.mode !== '1') throw new Error('Select a supported execution mode.');
+        body.mode = Number(f.mode);
     }
+    for (const key of ['minDepth', 'maxDepth', 'minDurationMs'] as const) if (f[key]) {
+        const {min, max} = numericFilters[key], value = Number(f[key]);
+        if (!/^\d+$/.test(f[key]) || value < min || value > max) {
+            const label = key === 'minDurationMs' ? 'Duration' : 'Depth';
+            throw new Error(`${label} must be a whole number from ${min} to ${max}.`);
+        }
+        body[key] = value;
+    }
+    if (f.minDepth && f.maxDepth && Number(f.minDepth) > Number(f.maxDepth)) throw new Error('Maximum depth must be at least the minimum.');
     return {path: 'search', body};
 }
 

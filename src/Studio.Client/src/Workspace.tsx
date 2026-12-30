@@ -14,6 +14,7 @@ import {
     groupsOf,
     label,
     lookupNames,
+    numericFilters,
     timeRanges,
     timestamp,
     type Filters,
@@ -109,9 +110,9 @@ function Query({filters: f, change, run, busy, canClassify}: {
         {expanded && <section className="surface live-box live-filters">
             {exact ? <p>Exact identifiers search all retained records. Time and metadata filters are ignored.</p> :
                 <div className="live-fields">
-                    {fields.map(([key, title], index) => <label className="live-input" key={key}>{title}<input
-                        type={index > 2 ? 'number' : 'text'} min={index > 2 ? 0 : undefined}
-                        step={index > 2 ? 1 : undefined} value={f[key]}
+                    {fields.map(([key, title]) => <label className="live-input" key={key}>{title}<input
+                        {...(key === 'minDepth' || key === 'maxDepth' || key === 'minDurationMs'
+                            ? {type: 'number', step: 1, ...numericFilters[key]} : {type: 'text'})} value={f[key]}
                         onChange={e => change({...f, [key]: e.target.value})}/></label>)}
                     <label className="live-input">Execution mode<select value={f.mode} onChange={e => change({
                         ...f,
@@ -173,6 +174,14 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
     }
 
     async function run(f: Filters) {
+        const next = {...f, classify: canClassify && f.classify};
+        let query: ReturnType<typeof buildQuery>;
+        try {
+            query = buildQuery(next);
+        } catch (e) {
+            fail(reason(e));
+            return;
+        }
         needsSnapshot.current = false;
         search.current?.abort();
         open.current?.abort();
@@ -184,11 +193,9 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
         load(undefined);
         inspect(undefined);
         select(undefined);
-        const next = {...f, classify: canClassify && f.classify};
         setApplied(next);
         stamp('');
         try {
-            const query = buildQuery(next);
             if (query.path === 'open') {
                 const full = await api<Investigation>(query.path, query.body, req.signal);
                 if (req.signal.aborted) return;
@@ -304,7 +311,7 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
         <Metrics rows={rows}/>
         <Query filters={filters} change={change} busy={busy} run={run} canClassify={canClassify}/>
         <div className="results-meta"><span aria-live="polite"><Icon name="info" size={13}/>
-            {busy ? 'Searching Dataverse…' : error ? 'Search failed' : rows.length + (rows.length === 1 ? ' match · ' : ' matches · ') + describe(applied) + (applied.classify ? ' · Classification requested' : ' · Metadata only')}
+            {busy ? 'Searching Dataverse…' : error && !result ? 'Search failed' : rows.length + (rows.length === 1 ? ' match · ' : ' matches · ') + describe(applied) + (applied.classify ? ' · Classification requested' : ' · Metadata only')}
             {JSON.stringify(filters) !== JSON.stringify(applied) && ' · Unapplied changes'}
             {JSON.stringify(filters) !== JSON.stringify(defaultFilters) &&
                 <Btn kind="text-btn" onClick={() => submit(defaultFilters)}>Clear filters</Btn>}</span>

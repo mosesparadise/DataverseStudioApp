@@ -42,6 +42,21 @@ test('time queries are bounded and exact IDs do not silently become time queries
     assert.throws(() => buildQuery({...defaultFilters, minDepth: '4', maxDepth: '2'}));
     assert.equal(isGuid('00000000-0000-0000-0000-000000000000'), false);
 });
+test('filter bounds match Dataverse depth, duration and execution mode', () => {
+    for (const key of ['minDepth', 'maxDepth', 'minDurationMs']) {
+        const query = value => buildQuery({...defaultFilters, [key]: value}).body;
+        const min = key === 'minDurationMs' ? 0 : 1;
+        assert.equal(query('')[key], undefined);
+        assert.equal(query(String(min))[key], min);
+        assert.equal(query('2147483647')[key], 2147483647);
+        for (const invalid of [String(min - 1), '2147483648', '1.5', '1e1', 'Infinity'])
+            assert.throws(() => query(invalid), /whole number/);
+    }
+    for (const mode of ['0', '1']) assert.equal(buildQuery({...defaultFilters, mode}).body.mode, Number(mode));
+    assert.throws(() => buildQuery({...defaultFilters, mode: '2'}), /execution mode/);
+    const exact = buildQuery({...defaultFilters, kind: 'traceId', query: id, minDepth: '0'});
+    assert.deepEqual(exact.body, {traceId: id, classify: false});
+});
 test('uncorrelated rows remain separate and null exceptions are never counted as clear', () => {
     const rows = [trace, {...trace, id: 'b', correlationId: null}, {...trace, id: 'c', correlationId: null}];
     assert.equal(groupsOf(rows).length, 3);
