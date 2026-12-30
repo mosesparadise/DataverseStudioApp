@@ -24,6 +24,19 @@ test('style spans match only real source text in order', () => {
     const [reversed] = parseDiagnostics('[ERR] 12:32:09.733 Failure', false).lines;
     assert.deepEqual(tokensFor(reversed).map(t=>t.style), ['level','time']);
 });
+test('exception highlighting inspects the type prefix without truncating or mislabeling long messages', () => {
+    const type = 'System.ArgumentException';
+    const prefix = ' '.repeat(1024 - type.length);
+    for (const kind of ['exception', 'inner']) {
+        const tokens = text => tokensFor({number: 1, kind, text});
+        const longMessage = 'x'.repeat(120000) + ' ' + type;
+        assert.deepEqual(tokens(longMessage), []);
+        assert.deepEqual(tokens(prefix + type + 'Suffix'), []);
+        assert.deepEqual(tokens(prefix + type + ': ' + longMessage),
+            [{start: prefix.length, end: 1024, style: 'exception'}]);
+        assert.equal(findMatches([{number: 1, kind, text: longMessage}], type).hits.length, 1);
+    }
+});
 test('pretty printing keeps source line anchors for the original text view', () => {
     const doc = parseDiagnostics('Before\nPayload: {"a":1,"b":2}\nAfter',false);
     assert.deepEqual(doc.lines.map(l=>l.sourceNumber),[1,2,2,2,2,3]);

@@ -82,8 +82,12 @@ export function tokensFor(line: DiagnosticLine): Token[] {
     }
     tag(line.key, 'key');
     if (kind === 'frame') tag(text.slice(cursor).match(/^\s*at\s+([^(]+)/)?.[1], 'method');
-    if (kind === 'exception' || kind === 'inner')
-        tag(text.slice(cursor).match(/[\w.+`]+(?:Exception|Fault)\b/)?.[0], 'exception');
+    if (kind === 'exception' || kind === 'inner') {
+        // Search only the type prefix. Keep one extra character to check the real word boundary.
+        const limit = 1024;
+        const match = /(?<![\w.+`])[\w.+`]+(?:Exception|Fault)\b/.exec(text.slice(cursor, cursor + limit + 1));
+        if (match && match.index + match[0].length <= limit) tag(match[0], 'exception');
+    }
     if (kind === 'json' || text.trimStart().startsWith('"'))
         tag(text.slice(cursor).match(/^\s*("(?:[^"\\]|\\.)*")\s*:/)?.[1], 'key');
     return spans;
