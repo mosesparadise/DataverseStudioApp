@@ -9778,19 +9778,23 @@ function topbar(s) {
     return `<header class="topbar">${iconButton('menu', 'mobile-nav', 'Toggle navigation')}<div class="breadcrumb"><span>Workspace</span>${icon('chevron', 13)}<strong>${NAV_ITEMS.find(x => x[0] === s.route)?.[2] || 'Trace Explorer'}</strong></div><div class="topbar-actions"><button class="command-trigger" data-action="command" aria-label="Open command palette">${icon('search', 15)}<span>Quick find</span><kbd>${/Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button><div class="topbar-divider"></div>${environmentSwitcher(s, env)}<span class="demo-chip"><span class="dot"></span>${env.kind === 'local' ? 'Local import' : 'Demo data'}</span>${iconButton(s.settings.theme === 'dark' ? 'sun' : 'moon', 'theme', 'Toggle colour theme')}${iconButton('help', 'help', 'Help and keyboard shortcuts')}</div></header>`;
 }
 
+function renderRoute(s) {
+    switch (s.route) {
+        case 'overview': return renderOverview(s);
+        case 'analytics': return renderAnalytics(s);
+        case 'investigations': return renderInvestigations(s);
+        case 'environments': return renderEnvironments(s);
+        case 'settings': return renderSettings(s);
+        case 'library': return renderLibrary(s);
+        case 'views': return renderViews(s);
+        case 'compare': return renderCompare(s);
+        case 'explorer':
+        default: return renderExplorer(s);
+    }
+}
+
 function renderApp(s) {
-    const content = {
-        explorer: renderExplorer,
-        overview: renderOverview,
-        analytics: renderAnalytics,
-        investigations: renderInvestigations,
-        environments: renderEnvironments,
-        settings: renderSettings,
-        library: renderLibrary,
-        views: renderViews,
-        compare: renderCompare
-    }[s.route] || renderExplorer;
-    return `${sidebar(s)}${s.mobileNav ? '<button data-action="mobile-nav" class="side-overlay" aria-label="Close menu"></button>' : ""}<div class="app-shell">${topbar(s)}<main id="main-content" class="main-content">${content(s)}</main><footer class="app-footer"><span><span class="tiny-dot"></span> ${s.envId === 'local-import' ? 'Local JSON import · in-memory only' : 'Offline prototype · synthetic sample data'}</span><span>Evidence-aware tracing <span class="footer-divider">/</span> Studio v4</span></footer></div>${s.modal ? renderModal(s) : ''}<div id="toast-region" class="toast-region" aria-live="polite"></div><input type="file" id="file-input" accept=".json,application/json" hidden>`;
+    return `${sidebar(s)}${s.mobileNav ? '<button data-action="mobile-nav" class="side-overlay" aria-label="Close menu"></button>' : ""}<div class="app-shell">${topbar(s)}<main id="main-content" class="main-content">${renderRoute(s)}</main><footer class="app-footer"><span><span class="tiny-dot"></span> ${s.envId === 'local-import' ? 'Local JSON import · in-memory only' : 'Offline prototype · synthetic sample data'}</span><span>Evidence-aware tracing <span class="footer-divider">/</span> Studio v4</span></footer></div>${s.modal ? renderModal(s) : ''}<div id="toast-region" class="toast-region" aria-live="polite"></div><input type="file" id="file-input" accept=".json,application/json" hidden>`;
 }
 
 function pageHeading(eyebrow, title, description, actions = '') {
@@ -12653,7 +12657,7 @@ const state = {
     dataVersion: 0,
     execOrder: "start",
     filters: defaultFilters(),
-    ticks: {},
+    ticks: new Map(),
     subset: null,
     environmentGroups: [],
     showFilters: false,
@@ -12753,7 +12757,7 @@ function recalculate() {
         s.environmentGroups = s.groups.filter(g => g.envId === s.envId).map(g => limitedGroup(g, s.settings.access));
         s.index = new Map(s.environmentGroups.map(g => [g.id, g]));
         const localTimes = s.envId === 'local-import' ? s.environmentGroups.flatMap(g => g.executions.map(asTime)).filter(Number.isFinite) : [];
-        s.anchorMs = localTimes.length ? Math.max(...localTimes) : DEMO_NOW + (s.ticks[s.envId] || 0) * 60000;
+        s.anchorMs = localTimes.length ? Math.max(...localTimes) : DEMO_NOW + (s.ticks.get(s.envId) || 0) * 60000;
     }
     const version = JSON.stringify([generation, s.filters, s.sort, s.subset?.version]);
     if (s.searchVersion !== version) {
@@ -13060,16 +13064,19 @@ function refreshSamples() {
         toast('Local results re-evaluated. Import again to update the source.');
         return;
     }
+    const env = envCatalogEntry(state.envId);
+    if (!env) return;
     if (state.subset) {
         resetFilters();
         toast('The previous report selection was cleared. Open Analytics to refresh its contributors.');
     }
-    const tick = state.ticks[state.envId] = (state.ticks[state.envId] || 0) + 1;
-    const groups = nextDemoBatch(state.envId, tick);
+    const tick = (state.ticks.get(env.id) || 0) + 1;
+    state.ticks.set(env.id, tick);
+    const groups = nextDemoBatch(env.id, tick);
     state.groups.unshift(...groups);
     state.dataVersion++;
     try {
-        localStorage.setItem(STORAGE_KEY + '.ticks', JSON.stringify(state.ticks));
+        localStorage.setItem(STORAGE_KEY + '.ticks', JSON.stringify(Object.fromEntries(state.ticks)));
     } catch {
     }
     recalculate();
@@ -13294,7 +13301,7 @@ document.addEventListener('click', event => {
             state.importInfo = state.importId = null;
             state.dataVersion++;
             state.groups = createDemoData();
-            state.ticks = {};
+            state.ticks.clear();
             resetEnvironments();
             setEnvironment('contoso-prod');
             toast('Sample workspace restored.');
@@ -13447,7 +13454,7 @@ function restoreTicks() {
     for (const e of customerCatalog) {
         const count = Math.min(1000, Math.max(0, Math.trunc(Number(storedTicks?.[e.id]) || 0)));
         for (let i = 1; i <= count; i++) state.groups.unshift(...nextDemoBatch(e.id, i));
-        state.ticks[e.id] = count;
+        state.ticks.set(e.id, count);
     }
 }
 

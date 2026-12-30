@@ -62,19 +62,23 @@ function topbar(s) {
     return `<header class="topbar">${iconButton('menu', 'mobile-nav', 'Toggle navigation')}<div class="breadcrumb"><span>Workspace</span>${icon('chevron', 13)}<strong>${NAV_ITEMS.find(x => x[0] === s.route)?.[2] || 'Trace Explorer'}</strong></div><div class="topbar-actions"><button class="command-trigger" data-action="command" aria-label="Open command palette">${icon('search', 15)}<span>Quick find</span><kbd>${/Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button><div class="topbar-divider"></div>${environmentSwitcher(s, env)}<span class="demo-chip"><span class="dot"></span>${env.kind === 'local' ? 'Local import' : 'Demo data'}</span>${iconButton(s.settings.theme === 'dark' ? 'sun' : 'moon', 'theme', 'Toggle colour theme')}${iconButton('help', 'help', 'Help and keyboard shortcuts')}</div></header>`;
 }
 
+function renderRoute(s) {
+    switch (s.route) {
+        case 'overview': return renderOverview(s);
+        case 'analytics': return renderAnalytics(s);
+        case 'investigations': return renderInvestigations(s);
+        case 'environments': return renderEnvironments(s);
+        case 'settings': return renderSettings(s);
+        case 'library': return renderLibrary(s);
+        case 'views': return renderViews(s);
+        case 'compare': return renderCompare(s);
+        case 'explorer':
+        default: return renderExplorer(s);
+    }
+}
+
 function renderApp(s) {
-    const content = {
-        explorer: renderExplorer,
-        overview: renderOverview,
-        analytics: renderAnalytics,
-        investigations: renderInvestigations,
-        environments: renderEnvironments,
-        settings: renderSettings,
-        library: renderLibrary,
-        views: renderViews,
-        compare: renderCompare
-    }[s.route] || renderExplorer;
-    return `${sidebar(s)}${s.mobileNav ? '<button data-action="mobile-nav" class="side-overlay" aria-label="Close menu"></button>' : ""}<div class="app-shell">${topbar(s)}<main id="main-content" class="main-content">${content(s)}</main><footer class="app-footer"><span><span class="tiny-dot"></span> ${s.envId === 'local-import' ? 'Local JSON import · in-memory only' : 'Offline prototype · synthetic sample data'}</span><span>Evidence-aware tracing <span class="footer-divider">/</span> Studio v4</span></footer></div>${s.modal ? renderModal(s) : ''}<div id="toast-region" class="toast-region" aria-live="polite"></div><input type="file" id="file-input" accept=".json,application/json" hidden>`;
+    return `${sidebar(s)}${s.mobileNav ? '<button data-action="mobile-nav" class="side-overlay" aria-label="Close menu"></button>' : ""}<div class="app-shell">${topbar(s)}<main id="main-content" class="main-content">${renderRoute(s)}</main><footer class="app-footer"><span><span class="tiny-dot"></span> ${s.envId === 'local-import' ? 'Local JSON import · in-memory only' : 'Offline prototype · synthetic sample data'}</span><span>Evidence-aware tracing <span class="footer-divider">/</span> Studio v4</span></footer></div>${s.modal ? renderModal(s) : ''}<div id="toast-region" class="toast-region" aria-live="polite"></div><input type="file" id="file-input" accept=".json,application/json" hidden>`;
 }
 
 function pageHeading(eyebrow, title, description, actions = '') {

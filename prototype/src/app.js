@@ -38,7 +38,7 @@ const state = {
     dataVersion: 0,
     execOrder: "start",
     filters: defaultFilters(),
-    ticks: {},
+    ticks: new Map(),
     subset: null,
     environmentGroups: [],
     showFilters: false,
@@ -138,7 +138,7 @@ function recalculate() {
         s.environmentGroups = s.groups.filter(g => g.envId === s.envId).map(g => limitedGroup(g, s.settings.access));
         s.index = new Map(s.environmentGroups.map(g => [g.id, g]));
         const localTimes = s.envId === 'local-import' ? s.environmentGroups.flatMap(g => g.executions.map(asTime)).filter(Number.isFinite) : [];
-        s.anchorMs = localTimes.length ? Math.max(...localTimes) : DEMO_NOW + (s.ticks[s.envId] || 0) * 60000;
+        s.anchorMs = localTimes.length ? Math.max(...localTimes) : DEMO_NOW + (s.ticks.get(s.envId) || 0) * 60000;
     }
     const version = JSON.stringify([generation, s.filters, s.sort, s.subset?.version]);
     if (s.searchVersion !== version) {
@@ -445,16 +445,19 @@ function refreshSamples() {
         toast('Local results re-evaluated. Import again to update the source.');
         return;
     }
+    const env = envCatalogEntry(state.envId);
+    if (!env) return;
     if (state.subset) {
         resetFilters();
         toast('The previous report selection was cleared. Open Analytics to refresh its contributors.');
     }
-    const tick = state.ticks[state.envId] = (state.ticks[state.envId] || 0) + 1;
-    const groups = nextDemoBatch(state.envId, tick);
+    const tick = (state.ticks.get(env.id) || 0) + 1;
+    state.ticks.set(env.id, tick);
+    const groups = nextDemoBatch(env.id, tick);
     state.groups.unshift(...groups);
     state.dataVersion++;
     try {
-        localStorage.setItem(STORAGE_KEY + '.ticks', JSON.stringify(state.ticks));
+        localStorage.setItem(STORAGE_KEY + '.ticks', JSON.stringify(Object.fromEntries(state.ticks)));
     } catch {
     }
     recalculate();
@@ -679,7 +682,7 @@ document.addEventListener('click', event => {
             state.importInfo = state.importId = null;
             state.dataVersion++;
             state.groups = createDemoData();
-            state.ticks = {};
+            state.ticks.clear();
             resetEnvironments();
             setEnvironment('contoso-prod');
             toast('Sample workspace restored.');
@@ -832,7 +835,7 @@ function restoreTicks() {
     for (const e of customerCatalog) {
         const count = Math.min(1000, Math.max(0, Math.trunc(Number(storedTicks?.[e.id]) || 0)));
         for (let i = 1; i <= count; i++) state.groups.unshift(...nextDemoBatch(e.id, i));
-        state.ticks[e.id] = count;
+        state.ticks.set(e.id, count);
     }
 }
 
