@@ -20,6 +20,14 @@ dotnet run --project src/Studio.Web
 
 Open [https://localhost:7243](https://localhost:7243). For a new workstation, see [development registration, permissions and troubleshooting](docs/Live-Setup.md). Run `dotnet test DataverseStudio.slnx -c Release` and `npm --prefix src/Studio.Client test` for the offline automated checks. Live qualification in two customer directories is still pending.
 
+## Build checks and release packages
+
+[Studio CI](.github/workflows/studio.yml) runs on pull requests into `main`, pushes to `main`, version tags, manual runs and weekly checks. Windows and Linux runners build and test the .NET solution, React client and offline prototype without Dataverse credentials. NuGet and npm audits block high or critical advisories. CodeQL checks C#, JavaScript/TypeScript and the Actions workflows. Review the code scanning results before merging.
+
+Successful runs except the weekly scan publish a **dataverse-studio-<commit>** artifact for 14 days. Extract the artifact, verify `DataverseStudio.zip` against the included SHA-256 checksum and unpack the ZIP. The framework-dependent package contains the server, compiled client and [setup guide](docs/Live-Setup.md). Use the .NET 10 ASP.NET Core runtime and configure the host separately. Pull request packages are for review only.
+
+Pushing a tag such as `v1.0.0` also creates a **draft** GitHub Release with the checked package and checksum. Tag a reviewed commit from `main`, inspect the draft and publish it manually. CI does not deploy the application or change Entra or Dataverse configuration.
+
 ## Offline v4 design reference
 
 **[Open Dataverse Studio v4](Dataverse-Studio-v4.html)** · [Five-minute tour and build guide](prototype/README.md) · [Read the design and all three specifications](docs/Review.html)
