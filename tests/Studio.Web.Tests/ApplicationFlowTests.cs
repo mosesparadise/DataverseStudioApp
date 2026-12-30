@@ -36,10 +36,13 @@ public sealed partial class InvestigationTests
     [Fact]
     public async Task Signed_in_http_client_can_verify_confirm_and_read_under_a_new_scope()
     {
+        var applications = Directory.CreateDirectory(Path.Combine(_directory.FullName, "applications"));
+        ApplicationStore.Provision(applications.FullName);
         using var initial = new BoundaryServer();
         using var factory = initial.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Studio:Applications:Enabled", "true")
+                .UseSetting("Studio:Applications:Directory", applications.FullName)
                 .UseSetting("Studio:CardDirectory", _directory.FullName)
                 .ConfigureServices(services =>
                 {

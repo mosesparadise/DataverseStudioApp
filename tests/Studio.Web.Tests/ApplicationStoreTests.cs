@@ -75,11 +75,64 @@ public sealed class ApplicationStoreTests : IDisposable
     [Fact]
     public async Task SP05_hosted_saves_fail_closed_when_no_vault_is_configured()
     {
+        ApplicationStore.Provision(directory.FullName);
         using var store = Store("https://studio.example.org");
         var ex = await Assert.ThrowsAsync<StudioError>(() =>
             store.SaveAsync(person, verified, client, "App", Secret, false, 0, default));
         Assert.Equal(503, ex.Status);
         Assert.Empty(store.List(person));
+    }
+
+    [Theory]
+    [InlineData("Production", "https://localhost:7243")]
+    [InlineData("Development", "https://studio.example.org")]
+    public void SP09_hosted_policy_requires_provisioning_and_survives_a_restart(string environment, string origin)
+    {
+        ApplicationStore Start() => new(protection, Config(origin), new TestHost { EnvironmentName = environment });
+        using (var missing = Start())
+        {
+            Assert.Equal(503, Assert.Throws<StudioError>(() => missing.Check(person, Tenant, Org, client, false)).Status);
+            Assert.Empty(directory.EnumerateFileSystemInfos());
+        }
+        Assert.Throws<InvalidOperationException>(() => ApplicationStore.Provision(null));
+        Assert.Throws<InvalidOperationException>(() => ApplicationStore.Provision("."));
+        ApplicationStore.Provision(directory.FullName);
+        using (var first = Start())
+            first.Change(admin, Tenant, Org, true, new("policy", 0, AssignedOnly: true));
+        Assert.Throws<InvalidOperationException>(() => ApplicationStore.Provision(directory.FullName));
+        using (var restarted = Start())
+            Assert.False(restarted.Check(person, Tenant, Org, client, false).Allowed);
+
+        var file = Path.Combine(directory.FullName, "applications.db");
+        File.Delete(file);
+        using var lost = Start();
+        Assert.Equal(503, Assert.Throws<StudioError>(() => lost.Check(person, Tenant, Org, client, false)).Status);
+        Assert.False(File.Exists(file));
+        File.WriteAllBytes(file, []);
+        using var empty = Start();
+        Assert.Equal(503, Assert.Throws<StudioError>(() => empty.Check(person, Tenant, Org, client, false)).Status);
+        Assert.Throws<InvalidOperationException>(() => ApplicationStore.Provision(directory.FullName));
+    }
+
+    [Fact]
+    public void SP09_hosted_startup_cannot_recreate_a_missing_policy_table()
+    {
+        using (var previous = Store())
+            previous.Change(admin, Tenant, Org, true, new("policy", 0, AssignedOnly: true));
+        using (var existing = Hosted(new FakeVault()))
+            Assert.False(existing.Check(person, Tenant, Org, client, false).Allowed);
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(directory.FullName, "applications.db"), Pooling = false
+        }.ConnectionString))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DROP TABLE policy";
+            cmd.ExecuteNonQuery();
+        }
+        using var broken = Hosted(new FakeVault());
+        Assert.Equal(503, Assert.Throws<StudioError>(() => broken.Check(person, Tenant, Org, client, false)).Status);
     }
 
     [Theory]
@@ -129,6 +182,7 @@ public sealed class ApplicationStoreTests : IDisposable
     [Fact]
     public async Task SP05_SP08_hosted_rotation_is_versioned_and_retirement_retries_after_restart()
     {
+        ApplicationStore.Provision(directory.FullName);
         var vault = new FakeVault();
         using var store = Hosted(vault);
         var id = await store.SaveAsync(person, verified, client, "Private", Secret, false, 0, default);
@@ -346,6 +400,7 @@ public sealed class ApplicationStoreTests : IDisposable
     [Fact]
     public async Task SP12_withdrawal_during_vault_read_cannot_deliver_the_credential()
     {
+        ApplicationStore.Provision(directory.FullName);
         var vault = new FakeVault();
         using var store = Hosted(vault);
         var sharedId = await store.SaveAsync(admin, verified, client, "Shared", Secret, true, 0, default);

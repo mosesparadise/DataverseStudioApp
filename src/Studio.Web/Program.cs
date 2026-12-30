@@ -6,6 +6,24 @@ using Studio.Web;
 
 [assembly: InternalsVisibleTo("Studio.Web.Tests")]
 
+if (args is ["--initialize-application-store"])
+{
+    var configuration = WebApplication.CreateBuilder(Array.Empty<string>()).Configuration;
+    try
+    {
+        ApplicationStore.Provision(configuration["Studio:Applications:Directory"]);
+        Console.WriteLine("Initialized the application policy database.");
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
+                               or Microsoft.Data.Sqlite.SqliteException)
+    {
+        Console.Error.WriteLine("Initialization failed. Check Studio:Applications:Directory is an absolute, " +
+            "empty, writable directory. Restore existing deployments from a trusted backup.");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var settings = StudioSettings.Load(builder.Configuration);
 builder.WebHost.ConfigureKestrel(k => { k.AddServerHeader = false; k.Limits.MaxRequestBodySize = 64 * 1024; });

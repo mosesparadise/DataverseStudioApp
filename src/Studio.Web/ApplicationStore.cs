@@ -75,11 +75,13 @@ internal sealed partial class ApplicationStore : BackgroundService
         local = development && vault == null && string.IsNullOrEmpty(config["Studio:Applications:VaultUri"]) &&
                 Uri.TryCreate(config["Studio:Origin"], UriKind.Absolute, out var origin) &&
                 origin.Scheme == Uri.UriSchemeHttps && origin.IsLoopback && origin.UserInfo.Length == 0;
-        directory = config["Studio:Applications:Directory"] ??
-            (config["Studio:CardDirectory"] is { } cards ? Path.Combine(cards, "applications") :
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "DataverseStudio", "applications"));
+        directory = DirectoryFor(config);
     }
+
+    internal static string DirectoryFor(IConfiguration config) => config["Studio:Applications:Directory"] ??
+        (config["Studio:CardDirectory"] is { } cards ? Path.Combine(cards, "applications") :
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DataverseStudio", "applications"));
 
     private static string Scope(Guid tenant, Guid org) => tenant == Guid.Empty || org == Guid.Empty
         ? throw StudioError.Invalid() : $"{tenant:N}/{org:N}";
@@ -89,43 +91,72 @@ internal sealed partial class ApplicationStore : BackgroundService
     private static StudioError Unavailable() => new(503, "application_store",
         "Studio could not verify application access. Try again or contact the administrator.");
 
+    private static SqliteConnection Connect(string path)
+    {
+        var builder = new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadWrite, DefaultTimeout = 3
+        };
+        var db = new SqliteConnection(builder.ConnectionString);
+        try { db.Open(); return db; }
+        catch { db.Dispose(); throw; }
+    }
+
+    // Deployment operation only. A missing mount or a changed path at startup is not permission to reset policy.
+    internal static void Provision(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathFullyQualified(directory) ||
+            !Directory.Exists(directory) || Directory.EnumerateFileSystemEntries(directory).Any())
+            throw new InvalidOperationException("Choose an existing, empty, absolute application directory.");
+        CreateDatabase(Path.Combine(directory, "applications.db"));
+    }
+
+    private static void CreateDatabase(string path)
+    {
+        // Reserve the name exclusively. A failed setup leaves an unusable database, never a partial policy.
+        using (File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+        using var db = Connect(path);
+        using var tx = db.BeginTransaction();
+        Execute(tx, """
+            CREATE TABLE policy(scope TEXT PRIMARY KEY, payload BLOB NOT NULL);
+            CREATE TABLE application(
+                id TEXT PRIMARY KEY, scope TEXT NOT NULL, client TEXT NOT NULL, owner TEXT NOT NULL,
+                revision INTEGER NOT NULL, metadata BLOB NOT NULL, material BLOB NOT NULL, remote TEXT,
+                UNIQUE(scope, client, owner));
+            CREATE INDEX app_owner ON application(owner, scope);
+            CREATE TABLE assignment_index(
+                person TEXT NOT NULL, manager INTEGER NOT NULL, scope TEXT NOT NULL, client TEXT NOT NULL,
+                PRIMARY KEY(person,manager,scope,client));
+            CREATE INDEX assignment_scope ON assignment_index(scope);
+            CREATE TABLE retirement(
+                name TEXT PRIMARY KEY, vault TEXT NOT NULL, after INTEGER NOT NULL);
+            CREATE TABLE activity(
+                at TEXT NOT NULL, scope TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+                client TEXT, subject TEXT, revision INTEGER NOT NULL);
+            """);
+        tx.Commit();
+    }
+
     private SqliteConnection Open()
     {
-        // Do not create files on a disabled deployment, or silently replace a missing live database.
         lock (initialization)
         {
-            if (!initialized) Directory.CreateDirectory(directory);
-            var builder = new SqliteConnectionStringBuilder
+            var path = Path.Combine(directory, "applications.db");
+            if (!initialized && local && !File.Exists(path))
             {
-                DataSource = Path.Combine(directory, "applications.db"),
-                Pooling = false,
-                Mode = initialized ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
-                DefaultTimeout = 3
-            };
-            var db = new SqliteConnection(builder.ConnectionString);
+                Directory.CreateDirectory(directory);
+                CreateDatabase(path);
+            }
+            var db = Connect(path);
             try
             {
-                db.Open();
                 if (initialized) return db;
-                using var setup = db.CreateCommand();
-                setup.CommandText = """
-                    CREATE TABLE IF NOT EXISTS policy(scope TEXT PRIMARY KEY, payload BLOB NOT NULL);
-                    CREATE TABLE IF NOT EXISTS application(
-                        id TEXT PRIMARY KEY, scope TEXT NOT NULL, client TEXT NOT NULL, owner TEXT NOT NULL,
-                        revision INTEGER NOT NULL, metadata BLOB NOT NULL, material BLOB NOT NULL, remote TEXT,
-                        UNIQUE(scope, client, owner));
-                    CREATE INDEX IF NOT EXISTS app_owner ON application(owner, scope);
-                    CREATE TABLE IF NOT EXISTS assignment_index(
-                        person TEXT NOT NULL, manager INTEGER NOT NULL, scope TEXT NOT NULL, client TEXT NOT NULL,
-                        PRIMARY KEY(person,manager,scope,client));
-                    CREATE INDEX IF NOT EXISTS assignment_scope ON assignment_index(scope);
-                    CREATE TABLE IF NOT EXISTS retirement(
-                        name TEXT PRIMARY KEY, vault TEXT NOT NULL, after INTEGER NOT NULL);
-                    CREATE TABLE IF NOT EXISTS activity(
-                        at TEXT NOT NULL, scope TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
-                        client TEXT, subject TEXT, revision INTEGER NOT NULL);
+                using var check = db.CreateCommand();
+                check.CommandText = """
+                    SELECT count(*) FROM sqlite_master WHERE type = 'table'
+                    AND name IN ('policy','application','assignment_index','retirement','activity')
                     """;
-                setup.ExecuteNonQuery();
+                if (check.ExecuteScalar() is not 5L) throw Unavailable();
                 initialized = true;
                 return db;
             }
@@ -186,7 +217,9 @@ internal sealed partial class ApplicationStore : BackgroundService
     private Policy ReadPolicy(SqliteTransaction tx, string scope)
     {
         using var cmd = Command(tx, "SELECT payload FROM policy WHERE scope=$0", scope);
-        if (cmd.ExecuteScalar() is not byte[] payload) return new(0, false, []);
+        var value = cmd.ExecuteScalar();
+        if (value == null) return new(0, false, []);
+        if (value is not byte[] payload) throw Unavailable();
         return JsonSerializer.Deserialize<Policy>(protection.CreateProtector("Studio.Policy.v1", scope)
             .Unprotect(payload)) ?? throw Unavailable();
     }
