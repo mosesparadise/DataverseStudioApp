@@ -63,7 +63,7 @@ internal static class ConnectionPrompt
             Field("Sign-in method  ·  defaults to Microsoft for a URL", bold), method,
             Field("Environment name  ·  optional", bold), label,
             Field("Trace access", bold), access, remember,
-            Caption("Studio saves verified environment settings only. It never saves this string or an included secret.", Muted),
+            Caption("Saved environments are shared by all three Studio apps for this Windows account. Choose whether to remember sign-in on the next screen.", Muted),
             error
         ]);
 
@@ -86,11 +86,17 @@ internal static class ConnectionPrompt
         var target = Caption("", Ink);
         var settings = Caption("", Ink);
         var retention = Caption("", Muted);
+        var keepSignIn = new CheckBox
+        {
+            Text = "Remember sign-in for this environment", AutoSize = true,
+            Margin = new Padding(3, 10, 3, 0), TabIndex = 0
+        };
+        var explanation = Caption("", Muted);
         review.Controls.AddRange([
             Caption("Review your connection", Ink, title),
             Caption("Check the organization and application before you sign in. Studio verifies access before opening any traces.", Muted),
             Field("Environment", bold), target, Field("Application and access", bold), settings,
-            Field("What Studio will remember", bold), retention
+            Field("What Studio will remember", bold), retention, keepSignIn, explanation
         ]);
 
         ConnectionInput? pending = null;
@@ -108,6 +114,7 @@ internal static class ConnectionPrompt
         {
             if (pending != null)
             {
+                pending.RememberSignIn = pending.RememberEnvironment && keepSignIn.Checked;
                 dialog.DialogResult = DialogResult.OK;
                 return;
             }
@@ -133,10 +140,18 @@ internal static class ConnectionPrompt
                     $"Tenant  {input.TenantId?.ToString("D") ?? "Discover from Dataverse"}\n" +
                     $"Organization  {input.OrganizationId?.ToString("D") ?? "Verify after sign-in"}";
                 settings.Text = $"Client ID  {input.ClientId:D}\n{authentication}\n{access.Text}";
-                retention.Text = (input.RememberEnvironment
-                    ? "After verification, Studio saves this environment. Replacing a different environment or application also removes its remembered credential."
-                    : "Use this environment for the current session. Existing saved settings stay unchanged.") +
-                    " The connection string and any included secret are never saved.";
+                retention.Text = input.RememberEnvironment
+                    ? "Save this verified environment for all Studio desktop apps. An existing entry for the same environment and client will be updated."
+                    : "Use only for this session. Existing saved settings and sign-ins stay unchanged.";
+                keepSignIn.Checked = false;
+                explanation.Visible = keepSignIn.Visible = input.RememberEnvironment;
+                explanation.Text = "If selected, Windows protects " + (input.Method switch
+                {
+                    "secret" => "the client secret",
+                    "installed" => "a reference to the installed certificate",
+                    "pfx" => "a copy of the certificate and private key",
+                    _ => "the Microsoft token cache"
+                }) + " for your Windows account. Otherwise, any previously saved sign-in stays unchanged. Studio never saves the connection string.";
                 edit.Visible = error.Visible = false;
                 review.Visible = back.Visible = true;
                 next.Text = "Connect";

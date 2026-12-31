@@ -1,6 +1,16 @@
 import type {Workspace} from '../../src/Studio.Client/src/contracts'
 
-export type Connection = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret' | 'reconnect' | 'connectionString'
+export type Connection = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret' | 'reconnect' | 'connectionString' | 'saved'
+export type SavedEnvironment = {
+    id: string
+    name: string
+    host: string
+    clientId: string
+    accessLevel: 'Metadata' | 'Classify' | 'Detail'
+    application: boolean
+    remembered: boolean
+    browser: boolean
+}
 export type DesktopWorkspace = Workspace & {
     live: true
 }
@@ -8,6 +18,8 @@ export type DesktopState = {
     candidate: 'WPF' | 'Avalonia' | 'Electron'
     automation: boolean
     environmentName?: string | null
+    environments?: SavedEnvironment[]
+    selectedEnvironmentId?: string | null
     savedEnvironment?: boolean
     savedEnvironmentName?: string | null
     configLocked?: boolean
@@ -20,14 +32,15 @@ export type DesktopState = {
     workspaces: DesktopWorkspace[]
     pendingLink?: {name: string; account: string} | null
     linkError?: string | null
+    sessionWarning?: string | null
     reopenTraceId?: string
 }
 export type Commands = {
     session: {}
     select: {scope: string}
-    connect: {scope?: string; method: Connection; remember: boolean; live: true}
-    removeEnvironment: {scope?: string}
-    forget: {live: true}
+    connect: {scope?: string; environmentId?: string; method: Connection; remember: boolean; live: true}
+    removeEnvironment: {scope?: string; environmentId?: string}
+    forget: {live: true; scope?: string; environmentId?: string}
     resolve: {link: string}
     confirm: {}
     cancel: {}

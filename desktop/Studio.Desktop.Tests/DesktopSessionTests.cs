@@ -9,7 +9,7 @@ namespace Studio.Desktop.Tests;
 
 // Exercise the renderer's JSON contract with the real desktop, Dataverse and correlation code.
 // Only the Windows identity prompt and the network are replaced.
-public sealed class DesktopSessionTests
+public sealed partial class DesktopSessionTests
 {
     private static readonly Guid Tenant = new("10000000-0000-0000-0000-000000000001");
     private static readonly Guid Org = new("20000000-0000-0000-0000-000000000002");
@@ -21,6 +21,11 @@ public sealed class DesktopSessionTests
         new("https://studio-test.crm4.dynamics.com"), new("https://studio-test.api.crm4.dynamics.com"));
     private static readonly DataverseEnvironment Other = new(Guid.NewGuid(), Guid.NewGuid(), null, "Another environment",
         new("https://studio-next.crm.dynamics.com"), new("https://studio-next.api.crm.dynamics.com"));
+    // Deliberately use the same display label. Only the host's ID can choose the target.
+    private static readonly SavedEnvironmentInfo Personal = new(Guid.NewGuid(), "Development",
+        Environment.ResourceOrigin.Host, Guid.NewGuid(), "Detail", false, true, true);
+    private static readonly SavedEnvironmentInfo Application = new(Guid.NewGuid(), "Development",
+        Other.ResourceOrigin.Host, Guid.NewGuid(), "Metadata", true, true, false);
     private const string Marker = "local-test-marker";
 
     private sealed class Identity(string level) : IDesktopIdentity
@@ -31,19 +36,42 @@ public sealed class DesktopSessionTests
         public bool FailToSave { get; set; }
         public bool ConfigLocked { get; set; }
         public bool TemporaryEnvironment { get; private set; }
-        public bool SavedEnvironment => Saved != null;
+        public bool SavedEnvironment => Saved != null || Catalog.Count > 0;
         public string? SavedEnvironmentName => Saved?.Name;
         public bool CanSignIn => Current != null;
         public bool CanUseApplication => Current != null;
         public bool Remembered { get; private set; }
         public string? EnvironmentName => Current?.Name;
-        public string AccessLevel => level;
+        public string AccessLevel => Selected?.AccessLevel ?? level;
+        public List<SavedEnvironmentInfo> Catalog { get; } = [];
+        public DataverseEnvironment? SelectOnRefresh { get; set; }
+        public IReadOnlyList<SavedEnvironmentInfo> Environments
+        {
+            get
+            {
+                if (SelectOnRefresh != null) Saved = Current = SelectOnRefresh;
+                return Catalog;
+            }
+        }
+        private SavedEnvironmentInfo? Selected => Catalog.Find(e => e.Host == Current?.ResourceOrigin.Host);
+        public Guid? SelectedEnvironmentId => Selected?.Id;
+        public (Guid Id, string Method, bool Remember)? LastSavedAttempt { get; private set; }
+        public TaskCompletionSource? DelayConnect { get; set; }
+        public bool FailToConnect { get; set; }
+        public bool FailToSignOut { get; set; }
+        public int EndedSessions { get; private set; }
         public int Prompts { get; private set; }
         public void Dispose() { }
         public void SignOut()
         {
             if (TemporaryEnvironment) Current = Saved;
             TemporaryEnvironment = false;
+            if (FailToSignOut) throw new IOException(Marker);
+        }
+        public void EndSession()
+        {
+            EndedSessions++;
+            SignOut();
         }
 
         public void Accept(LiveAccess verified)
@@ -63,6 +91,29 @@ public sealed class DesktopSessionTests
             TemporaryEnvironment = Remembered = false;
         }
         public void Forget() => Remembered = false;
+        public void RemoveEnvironment(Guid id)
+        {
+            var current = SelectedEnvironmentId == id;
+            Assert.Equal(1, Catalog.RemoveAll(e => e.Id == id));
+            if (current) RemoveEnvironment();
+        }
+
+        public void Forget(Guid id)
+        {
+            var item = Catalog.FindIndex(e => e.Id == id);
+            Catalog[item] = Catalog[item] with { Remembered = false };
+        }
+
+        public async Task<LiveAccess> ConnectSavedAsync(nint owner, Guid id, string method, bool remember, CancellationToken ct)
+        {
+            LastSavedAttempt = (id, method, remember);
+            if (FailToConnect) throw new InvalidOperationException(Marker);
+            if (DelayConnect != null) await DelayConnect.Task.WaitAsync(ct);
+            var item = Catalog.Single(e => e.Id == id);
+            var target = item.Host == Environment.ResourceOrigin.Host ? Environment : Other;
+            NextChoice = (target, true);
+            return new(new(target, User, "all"), Marker, "Saved reader", DateTimeOffset.MaxValue, item.Application);
+        }
 
         public Task<LiveAccess> ConnectAsync(nint owner, string method, bool remember, CancellationToken ct)
         {
@@ -148,10 +199,10 @@ public sealed class DesktopSessionTests
         public Transport Api { get; } = new();
         public DesktopSession Session { get; }
 
-        public Fixture(string level = "Detail", bool automation = false)
+        public Fixture(string level = "Detail", bool automation = false, string candidate = "WPF")
         {
             Identity = new(level);
-            Session = new("WPF", Identity, new HttpClient(Api), automation) {Owner = 1};
+            Session = new(candidate, Identity, new HttpClient(Api), automation) {Owner = 1};
         }
         public void Dispose() => Session.Dispose();
 
@@ -444,6 +495,7 @@ public sealed class DesktopSessionTests
         else f.Api.DenyTraceRead = cause == "denied" ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized;
         await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot));
         Assert.Equal(1, changes);
+        Assert.Equal(1, f.Identity.EndedSessions);
         AssertEmpty(await f.Call("session"));
         await Assert.ThrowsAsync<DesktopError>(() => f.Call("confirm"));
         await Assert.ThrowsAsync<DesktopError>(() => f.Open(scope));

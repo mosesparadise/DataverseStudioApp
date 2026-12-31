@@ -13,7 +13,7 @@ AuthType=OAuth;Url=https://<org>.crm.dynamics.com;ClientId=<desktop-client-guid>
 
 3. Leave the sign-in method on **Automatic** for Windows sign-in. For a browser, choose **Microsoft in browser** or add `;RedirectUri=http://localhost`. Optionally name the environment.
 4. Under **Trace access**, choose **Metadata only** for timings and correlations, **Metadata and exception status** to allow classification, or **Masked trace messages and exception details** to inspect text. Masking can miss sensitive business data. Check before sharing.
-5. Clear **Remember this environment on this PC** for a temporary session. Select **Review**, check the URL, application and access, then select **Connect**. Choose your Microsoft account and complete any required MFA.
+5. Leave **Remember this environment on this PC** checked to save it in WPF, Avalonia and Electron. Clear it for a temporary session. Select **Review** and check the URL, application and access. For quick switching, also check **Remember sign-in for this environment**. Select **Connect**, choose your Microsoft account and complete any required MFA.
 6. Check the environment and access badge. Search covers 24 hours initially. If empty, choose **Last 3 days**, **Last 7 days**, **Last 30 days** or **Custom dates** and select **Search**. Open a correlation and an execution to inspect it.
 
 Studio discovers the resource tenant and verifies the Dataverse organization and caller. To specify either explicitly, append `;TenantId=<resource-tenant-guid>` or `;OrganizationId=<dataverse-organization-guid>`. For a guest account use the tenant that hosts the environment. The Dataverse organization ID and the Power Platform environment ID are different. A mismatched target stops the connection.
@@ -34,12 +34,21 @@ AuthType=Pfx;Url=https://<org>.crm.dynamics.com;ClientId=<application-guid>
 
 Studio accepts a subset of Dataverse connection strings. `AppId` and `ApplicationId` are aliases for `ClientId`. Use one line and specify each field once. Usernames, passwords, bearer tokens, arbitrary redirect URLs, unknown fields, sovereign clouds and on-premises servers are unsupported. Never paste a secret into a label, support ticket or chat.
 
-## Switch, remember or remove
+## Switch between environments
 
-- Use **Connect with a connection string** again to change the target, application or trace access. The current workspace changes only after successful verification.
-- Each desktop app can save one environment per Windows user. Studio saves the verified URL, tenant and organization IDs, client ID, label and access choice. It never saves the pasted string or its inline secret. A temporary connection leaves the saved environment intact. Signing out of a temporary session returns to the previous saved choice.
-- To save a separate application credential, first save the environment. Then use **Connect an identity** or **Connect with an application**, choose the authentication method, select **Remember credentials on this device** and enter the credential in Windows. Windows protects it for your account. **Reconnect** verifies the target again. **Sign out** ends access and **Forget** removes the credential.
-- **Remove saved environment** closes the workspace and removes its local settings and associated saved credential. Replacing the saved target or application also retires that credential. No Dataverse or Entra configuration changes.
+1. Add each target once using **Connect with a connection string**. Choose distinct names such as *Development* and *Test*. On the review page, **Remember sign-in for this environment** is a separate opt-in. Select it to avoid entering credentials on every switch.
+2. Open **Saved environments** on startup, select the active environment in the header, or go to **Environments**. Use **Refresh saved environments** to see changes made in another desktop app. With four or more entries, search by name, host or client ID.
+3. Check the environment host, client ID, sign-in type and access level, especially when names match. Choose **Switch** or **Reconnect**. Studio verifies the target and caller again. It opens a fresh investigation after verification. If you cancel or the new connection fails, your existing workspace stays open.
+
+Saving the same environment and client again updates its label and access. A different organization or client gets its own entry. Temporary sessions leave saved environments and credentials alone. Each running app keeps its own active investigation.
+
+### How sign-in works
+
+- **Microsoft account** uses the protected Microsoft sign-in cache when you opt in. Microsoft can still ask you to verify your account, complete MFA or renew consent. To change accounts, use the gear beside the entry and sign in explicitly.
+- **Application** lets you remember a client secret, a reference to an installed certificate or a protected copy of a PFX private key. Reconnect asks for Windows confirmation before using it. Rotate expired credentials from the gear beside the entry. The application user must still have Dataverse access.
+- Windows protects saved sign-ins for your Windows account on this PC. Studio never saves the original connection string. An inline secret is saved separately only with your explicit opt-in. Existing saved sign-ins stay in place until replaced or cleared.
+- **Sign out** closes the current workspace and clears its saved Microsoft sign-in. Application credentials stay available for reconnecting. Closing the app preserves remembered sign-ins.
+- **Forget remembered credential** keeps the environment and clears its sign-in. **Remove saved environment** deletes both. Both commands apply across the three apps and close this app's workspace if it uses that entry. Other already open sessions remain active until disconnected, expired or denied by Dataverse. No tenant permissions or cloud credentials change.
 
 ## If sign-in fails
 

@@ -19,6 +19,7 @@ internal sealed class ConnectionInput : IDisposable
     internal string? DisplayName { get; init; }
     internal string AccessLevel { get; init; } = "Metadata";
     internal bool RememberEnvironment { get; init; } = true;
+    internal bool RememberSignIn { get; set; }
     internal DesktopCredential? Credential { get; init; }
     public void Dispose() => Credential?.Dispose();
     public override string ToString() => "Native Dataverse connection";

@@ -15,7 +15,7 @@ export async function smoke(initial: DesktopState) {
             document.querySelector('[data-test=candidate]')?.textContent === initial.candidate &&
             !document.querySelector('.d-active, .execution-inspector'))
         check('noCredentials', !initial.liveConfigured && !initial.canSignIn && !initial.canUseApplication &&
-            !initial.remembered && !initial.savedEnvironment && !initial.environmentName && !initial.savedEnvironmentName &&
+            !initial.environments?.length && !initial.selectedEnvironmentId && !initial.remembered && !initial.savedEnvironment && !initial.environmentName && !initial.savedEnvironmentName &&
             !document.querySelector('input, textarea') &&
             !Object.keys(initial).some(key => /password|secret|token|credential|privatekey/i.test(key)))
         const setup = document.querySelector<HTMLDetailsElement>('[data-test=setup] details')

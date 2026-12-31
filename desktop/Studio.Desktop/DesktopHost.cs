@@ -52,13 +52,14 @@ public sealed class DesktopHost : IDisposable
         mode = args.Length == 1 && args[0] == "--smoke" ? "smoke" : "";
         var requested = Environment.GetEnvironmentVariable("STUDIO_DESKTOP_LOCAL_TEST");
         var localTest = !Automated && LocalTestEnabled(requested);
-        folder = DataFolder(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            candidate, Automated, requested);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        folder = DataFolder(local, candidate, Automated, requested);
         Profile = Path.Combine(folder, "WebView2");
         activation = new Activation(candidate, args, mode, localTest: localTest);
         if (!IsPrimary) return;
         Directory.CreateDirectory(folder);
-        session = new DesktopSession(candidate, folder, mode, localTest);
+        var shared = Automated || localTest ? null : Path.Combine(local, "DataverseStudio.Desktop", "shared");
+        session = new DesktopSession(candidate, folder, mode, localTest, shared);
         session.Changed += () => Emit(new { @event = "refresh" });
         expiry = new Timer(_ => session.Expire(), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
         if (activation.Initial != null) links.Enqueue(activation.Initial);

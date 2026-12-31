@@ -226,6 +226,199 @@ test('managed launch settings do not allow native environment changes', async t 
     assert.deepEqual(errors, [])
 })
 
+function catalogHost({sessionWarning} = {}) {
+    const calls = []
+    let revision = 200, scope = null
+    const entries = [
+        ['Sales', 'sales-west', false, true], ['Operations', 'production', true, true],
+        ['Finance', 'finance', true, false], ['Sales', 'sales-east', false, false]
+    ].map(([name, host, application, remembered], i) => ({
+        name, host: host + '.crm.dynamics.com', application, remembered, id: id(i + 40), clientId: id(i + 50),
+        accessLevel: i === 0 ? 'Detail' : 'Metadata', browser: i === 3
+    }))
+    let selected = entries[0]
+    const state = () => ({
+        candidate: 'Avalonia', automation: false, liveConfigured: !!selected, configLocked: false,
+        savedEnvironment: !!entries.length, environments: entries, selectedEnvironmentId: selected?.id,
+        canSignIn: !!selected && !selected.application, canUseApplication: !!selected?.application,
+        remembered: selected?.application && selected.remembered, active: scope,
+        workspaces: scope ? [{
+            id: selected.id, tenantId: id(7), organizationId: selected.id, url: 'https://' + selected.host,
+            name: selected.name, account: selected.application ? 'Application user' : 'Microsoft account',
+            method: selected.application ? 'direct' : 'microsoft', scope, live: true,
+            capabilities: {detail: selected.accessLevel === 'Detail', classify: true}, capture: 'unknown', kind: 'unknown'
+        }] : []
+    })
+    return {entries, calls, handle({action, body}) {
+        calls.push({action, body})
+        if (action === 'session') return state()
+        if (action === 'ready') return {}
+        if (action === 'search') {
+            assert.equal(body.scope, scope)
+            return {rows: [], warnings: [], limited: false}
+        }
+        if (action === 'signout') {
+            if (!selected.application && !sessionWarning) selected.remembered = false
+            scope = null
+            return {...state(), sessionWarning}
+        }
+        const item = entries.find(e => e.id === body.environmentId)
+        assert.ok(item)
+        const reference = {environmentId: item.id, ...(scope ? {scope} : {})}
+        if (action === 'connect') {
+            const {method, remember} = body
+            assert.deepEqual(body, {method, remember, live: true, ...reference})
+            assert.ok(method === 'saved' ? !remember && (!item.application || item.remembered) :
+                item.application ? ['secret', 'pfx', 'installed'].includes(method) : ['browser', 'microsoft'].includes(method))
+            if (remember) item.remembered = true
+            selected = item
+            scope = id(++revision)
+        } else {
+            if (action === 'forget') {
+                assert.deepEqual(body, {live: true, ...reference})
+                item.remembered = false
+            } else {
+                assert.equal(action, 'removeEnvironment')
+                assert.deepEqual(body, reference)
+                entries.splice(entries.indexOf(item), 1)
+            }
+            if (item === selected) {
+                scope = null
+                selected = entries[0]
+            }
+        }
+        return state()
+    }}
+}
+
+test('the saved list refreshes, searches and switches by ID while preserving the active scope on unrelated changes',
+    {timeout: 30000}, async t => {
+    const host = catalogHost()
+    const {page, calls, errors} = await mount(t, host)
+    const list = page.getByRole('region', {name: 'Saved environments'})
+    const item = key => list.getByRole('listitem', {name: new RegExp(key)})
+    const filter = list.getByRole('searchbox')
+    await item('sales-west').getByText('Last used').waitFor()
+    for (const width of [360, 760, 1024, 1450]) {
+        await page.setViewportSize({width, height: 850})
+        assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth), 'List overflow at ' + width)
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    }
+    host.entries[2].name = 'Consumer services'
+    await button(list, 'Refresh saved environments').click()
+    await item('Consumer services').waitFor()
+    assert.equal(await page.getByRole('alert').count(), 0)
+    await filter.fill('no result')
+    await list.getByText(/No saved environments/).waitFor()
+    await filter.fill(id(50))
+    assert.equal(await list.getByRole('listitem').count(), 1)
+    await button(item('sales-west'), 'Reconnect Sales').click()
+    const switcher = button(page, 'Switch environment')
+    await switcher.waitFor()
+    const lastConnect = () => calls.findLast(c => c.action === 'connect').body
+    assert.deepEqual(lastConnect(), {environmentId: id(40), live: true, method: 'saved', remember: false})
+    await page.getByLabel('Search traces').fill('old search')
+    await switcher.click()
+    await item('sales-west').getByText('Active').waitFor()
+    await filter.fill('PRODUCTION')
+    await button(item('production'), 'Switch to Operations').click()
+    await page.getByRole('dialog').waitFor({state: 'hidden'})
+    assert.deepEqual(lastConnect(), {environmentId: id(41), live: true, scope: id(201), method: 'saved', remember: false})
+    assert.equal(await page.getByLabel('Search traces').inputValue(), '')
+    await button(page, 'Environments').click()
+    await item('production').getByText('Active').waitFor()
+    await button(item('sales-west'), 'Sign-in options for Sales').click()
+    await button(page, 'Forget remembered credential').click()
+    const forget = page.getByRole('dialog', {name: 'Forget saved credential?'})
+    assert.doesNotMatch(await forget.innerText(), /closes your current workspace/)
+    await button(forget, 'Forget credential').click()
+    await item('production').getByText('Active').waitFor()
+    assert.deepEqual(calls.findLast(c => c.action === 'forget').body, {environmentId: id(40), scope: id(202), live: true})
+    await button(item('sales-east'), 'Remove Sales').click()
+    const confirm = page.getByRole('dialog', {name: 'Remove saved environment?'})
+    await confirm.getByText(/sales-east\.crm/).waitFor()
+    assert.doesNotMatch(await confirm.innerText(), /closes your current workspace/)
+    await button(confirm, 'Remove from this device').click()
+    await item('sales-east').waitFor({state: 'hidden'})
+    assert.deepEqual(calls.findLast(c => c.action === 'removeEnvironment').body, {environmentId: id(43), scope: id(202)})
+    await item('production').getByText('Active').waitFor()
+    await button(page, 'Sign out').click()
+    await button(item('production'), 'Reconnect Operations').waitFor()
+    assert.deepEqual(errors, [])
+})
+
+test('saved applications without credentials and Microsoft browser sign-in support explicit remember and forget',
+    {timeout: 30000}, async t => {
+    const {page, calls, errors} = await mount(t, catalogHost())
+    const list = page.getByRole('region', {name: 'Saved environments'})
+    const item = key => list.getByRole('listitem', {name: new RegExp(key)})
+    const dialog = page.getByRole('dialog', {name: 'Connect an identity'})
+    const lastConnect = () => calls.findLast(c => c.action === 'connect').body
+    await button(item('finance'), 'Connect Finance').click()
+    await dialog.getByLabel('Sign-in method').selectOption('installed')
+    await dialog.getByLabel('Remember credentials on this device').check()
+    await button(dialog, 'Connect').click()
+    const switcher = button(page, 'Switch environment')
+    await switcher.waitFor()
+    assert.deepEqual(lastConnect(), {environmentId: id(42), live: true, method: 'installed', remember: true})
+    await switcher.click()
+    await button(item('sales-east'), 'Sign-in options for Sales').click()
+    assert.equal(await dialog.getByLabel('Sign-in method').inputValue(), 'browser')
+    await dialog.getByLabel('Remember Microsoft sign-in on this device').check()
+    await button(dialog, 'Connect').click()
+    await page.getByRole('dialog', {name: 'Switch environment'}).waitFor({state: 'hidden'})
+    assert.deepEqual(lastConnect(), {environmentId: id(43), live: true, scope: id(201), method: 'browser', remember: true})
+    await button(page, 'Settings').click()
+    await page.getByText('Saved on this device', {exact: true}).waitFor()
+    await switcher.click()
+    await button(item('sales-east'), 'Sign-in options for Sales').click()
+    await dialog.getByText(/keep the previous sign-in/).waitFor()
+    await button(dialog, 'Forget remembered credential').click()
+    const forget = page.getByRole('dialog', {name: 'Forget saved credential?'})
+    await forget.getByText(/closes your current workspace/).waitFor()
+    await button(forget, 'Forget credential').click()
+    await button(item('finance'), 'Reconnect Finance').waitFor()
+    assert.deepEqual(calls.findLast(c => c.action === 'forget').body, {environmentId: id(43), scope: id(202), live: true})
+    assert.deepEqual(errors, [])
+})
+
+test('a failed switch keeps the current workspace and offers a way to replace the expired credential', async t => {
+    const host = catalogHost()
+    const request = host.handle
+    host.handle = data => {
+        if (data.action === 'connect' && data.body.method === 'saved' && data.body.environmentId === id(41))
+            throw new Error('Expected expired credential')
+        return request(data)
+    }
+    const {page, errors} = await mount(t, host)
+    await button(page, 'Reconnect Sales').click()
+    await page.getByLabel('Search traces').fill('Unfinished investigation')
+    await button(page, 'Switch environment').click()
+    const dialog = page.getByRole('dialog', {name: 'Switch environment'})
+    await button(dialog, 'Switch to Operations').click()
+    await dialog.getByRole('alert').waitFor()
+    await dialog.getByRole('listitem', {name: /sales-west/}).getByText('Active').waitFor()
+    await button(dialog, 'Sign-in options for Operations').click()
+    const prompt = page.getByRole('dialog', {name: 'Connect an identity'})
+    await prompt.getByLabel('Sign-in method').selectOption('secret')
+    await prompt.getByLabel('Remember credentials on this device').check()
+    await prompt.getByText(/replaces the saved credential/).waitFor()
+    await button(prompt, 'Cancel').click()
+    await button(dialog, 'Close dialog').click()
+    assert.equal(await page.getByLabel('Search traces').inputValue(), 'Unfinished investigation')
+    assert.deepEqual(errors, ['Expected expired credential'])
+})
+
+test('a sign-out storage warning remains visible after returning to saved environments', async t => {
+    const sessionWarning = 'Windows could not remove the saved sign-in.'
+    const {page, errors} = await mount(t, catalogHost({sessionWarning}))
+    await button(page, 'Reconnect Sales').click()
+    await button(page, 'Sign out').click()
+    await page.getByRole('alert').getByText(sessionWarning).waitFor()
+    await button(page, 'Reconnect Sales').waitFor()
+    assert.deepEqual(errors, [])
+})
+
 async function scrollThrough(dialog, region) {
     await button(dialog, 'Jump to bottom').click()
     assert.ok(await region.evaluate(el => el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1))

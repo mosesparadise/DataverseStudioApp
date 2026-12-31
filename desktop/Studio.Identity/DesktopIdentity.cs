@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.Identity.Client;
-using Microsoft.Identity.Client.Broker;
 using Studio.Dataverse;
 
 namespace Studio.Identity;
@@ -13,11 +12,26 @@ public sealed record LiveAccess(VerifiedEnvironment Target, [property: JsonIgnor
 {
     [JsonIgnore] internal DesktopProfile? NextProfile { get; init; }
     [JsonIgnore] internal bool SaveEnvironment { get; init; }
+    [JsonIgnore] internal Guid? SavedId { get; init; }
+    [JsonIgnore] internal Guid? Revision { get; init; }
+    [JsonIgnore] internal bool Browser { get; init; }
+    [JsonIgnore] internal byte[]? ProtectedSignIn { get; init; }
     public override string ToString() => "Verified desktop access";
 }
 
+public sealed record SavedEnvironmentInfo(Guid Id, string Name, string Host, Guid ClientId,
+    string AccessLevel, bool Application, bool Remembered, bool Browser);
+
 public interface IDesktopIdentity : IDisposable
 {
+    IReadOnlyList<SavedEnvironmentInfo> Environments => [];
+    Guid? SelectedEnvironmentId => null;
+    string? StorageWarning => null;
+    Task<LiveAccess> ConnectSavedAsync(nint owner, Guid environmentId, string method, bool remember, CancellationToken ct)
+        => throw new InvalidOperationException();
+    void RemoveEnvironment(Guid environmentId) => throw new InvalidOperationException();
+    void Forget(Guid environmentId) => throw new InvalidOperationException();
+    void EndSession() => SignOut();
     bool ConfigLocked => false;
     bool TemporaryEnvironment => false;
     bool SavedEnvironment => false;
@@ -37,22 +51,24 @@ public interface IDesktopIdentity : IDisposable
 public sealed class DesktopIdentity : IDesktopIdentity
 {
     private readonly string dataDirectory;
-    private readonly EnvironmentStore store;
+    private readonly EnvironmentStore legacy;
+    private readonly EnvironmentCatalog catalog;
     private DesktopProfile? persisted;
     private DesktopProfile? profile;
+    private SavedTarget? selected;
     private CredentialStore? saved;
     private readonly object gate = new();
     private CancellationTokenSource? active;
+    private bool connected;
     private bool disposed;
 
     public DesktopIdentity(string dataDirectory) : this(dataDirectory, false) { }
 
-    public DesktopIdentity(string dataDirectory, bool localTest)
+    public DesktopIdentity(string dataDirectory, bool localTest, string? sharedDirectory = null)
     {
         this.dataDirectory = dataDirectory;
-        store = new(dataDirectory);
-        // Explicit deployment configuration only. Legacy development variables and files
-        // cannot silently seed a user's first release launch.
+        legacy = new(dataDirectory);
+        catalog = new(sharedDirectory ?? dataDirectory);
         ConfigLocked = Environment.GetEnvironmentVariable("STUDIO_DESKTOP_MANAGED") == "1";
         if (ConfigLocked)
         {
@@ -60,7 +76,9 @@ public sealed class DesktopIdentity : IDesktopIdentity
         }
         else
         {
-            persisted = store.Load();
+            try { selected = catalog.Import(dataDirectory, sharedDirectory != null); }
+            catch (Exception e) when (StorageError(e)) { /* Keep temporary connection setup available. */ }
+            persisted = selected?.Profile;
 #if DEBUG
             if (localTest && persisted == null)
                 persisted = DesktopProfile.Load(dataDirectory, Environment.GetEnvironmentVariable);
@@ -74,44 +92,90 @@ public sealed class DesktopIdentity : IDesktopIdentity
     internal DesktopIdentity(string dataDirectory, DesktopProfile? profile)
     {
         this.dataDirectory = dataDirectory;
-        store = new(dataDirectory);
+        legacy = new(dataDirectory);
+        catalog = new(dataDirectory);
         persisted = profile;
         SetProfile(profile);
     }
+
+    private static bool StorageError(Exception e) => e is IOException or UnauthorizedAccessException
+        or InvalidDataException or CryptographicException;
 
     private void SetProfile(DesktopProfile? target, bool temporary = false)
     {
         profile = target;
         TemporaryEnvironment = temporary;
-        saved = CanUseApplication && !temporary ? new(dataDirectory, target!.StorageKey, selfService: SavedEnvironment) : null;
+        saved = CanUseApplication && !temporary && selected == null ? new(dataDirectory, target!.StorageKey) : null;
     }
 
+    private void Select(SavedTarget? target)
+    {
+        selected = target;
+        persisted = target?.Profile;
+        if (!TemporaryEnvironment) SetProfile(persisted);
+    }
+
+    public string? StorageWarning { get; private set; }
+
+    public IReadOnlyList<SavedEnvironmentInfo> Environments
+    {
+        get
+        {
+            lock (gate)
+            {
+                if (ConfigLocked) return [];
+                try
+                {
+                    var items = catalog.List();
+                    StorageWarning = null;
+                    if (!connected && !TemporaryEnvironment && (selected != null || items.Count > 0))
+                        Select(items.Find(e => e.Id == selected?.Id) ?? items.FirstOrDefault());
+                    return items.Select(t => t.Summary).ToArray();
+                }
+                catch (Exception e) when (StorageError(e))
+                {
+                    StorageWarning = "Windows could not read the saved environments. Check local storage and refresh, or connect for this session only.";
+                    return [];
+                }
+            }
+        }
+    }
+
+    public Guid? SelectedEnvironmentId => TemporaryEnvironment ? null : selected?.Id;
     public bool ConfigLocked { get; private init; }
     public bool TemporaryEnvironment { get; private set; }
-    public bool SavedEnvironment => !ConfigLocked && File.Exists(store.FilePath);
+    public bool SavedEnvironment => !ConfigLocked && (selected != null || File.Exists(legacy.FilePath));
     public string? SavedEnvironmentName => SavedEnvironment ? persisted?.DisplayName ?? persisted?.Origin.Host : null;
     public bool LiveConfigured => CanSignIn || CanUseApplication;
     public bool CanSignIn => profile != null && profile.PublicClientId != Guid.Empty;
     public bool CanUseApplication => profile != null && profile.ApplicationId != Guid.Empty;
-    public bool Remembered => saved?.Exists == true;
+    public bool Remembered => CanUseApplication && !TemporaryEnvironment && (selected?.SignIn != null || saved?.Exists == true);
     public string? EnvironmentName => profile?.DisplayName ?? profile?.Origin.Host;
     public string AccessLevel => profile?.AccessLevel ?? "Metadata";
 
-    // DesktopSession calls this only after checking scope, cancellation and expiry under its gate.
+    // This is the only self-service write after a connection. The host has already checked
+    // scope, expiry and cancellation. No plaintext credential crosses the async commit boundary.
     public void Accept(LiveAccess verified)
     {
         if (verified.NextProfile is not { } target) return;
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (ConfigLocked || verified.Expires <= DateTimeOffset.UtcNow) throw new InvalidOperationException();
+            if (ConfigLocked || verified.Expires <= DateTimeOffset.UtcNow ||
+                verified.Application != (target.ApplicationId != Guid.Empty)) throw new InvalidOperationException();
             target.Check(verified.Target, null);
             if (verified.SaveEnvironment)
             {
-                store.Replace(persisted, target);
+                try
+                {
+                    selected = catalog.Save(target, verified.Browser, verified.ProtectedSignIn,
+                        verified.SavedId, verified.Revision);
+                }
+                catch (CryptographicException) { throw new InvalidDataException(); }
                 persisted = target;
             }
             SetProfile(target, !verified.SaveEnvironment);
+            connected = true;
         }
     }
 
@@ -121,10 +185,29 @@ public sealed class DesktopIdentity : IDesktopIdentity
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (ConfigLocked || !SavedEnvironment) throw new InvalidOperationException();
-            active?.Cancel();
-            store.Replace(persisted, null);
-            persisted = null;
-            SetProfile(null);
+            if (selected != null) { RemoveEnvironment(selected.Id); return; }
+            legacy.Remove();
+            EndSession();
+        }
+    }
+
+    public void RemoveEnvironment(Guid environmentId) => ChangeSaved(environmentId, false);
+    public void Forget(Guid environmentId) => ChangeSaved(environmentId, true);
+
+    private void ChangeSaved(Guid id, bool forget)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (ConfigLocked || id == Guid.Empty) throw new InvalidOperationException();
+            var next = catalog.Remove(id, forget);
+            if (selected?.Id != id) return;
+            if (!TemporaryEnvironment)
+            {
+                active?.Cancel();
+                connected = false;
+            }
+            Select(next);
         }
     }
 
@@ -132,11 +215,41 @@ public sealed class DesktopIdentity : IDesktopIdentity
     {
         lock (gate)
         {
-            Stop(null);
-            if (TemporaryEnvironment) SetProfile(persisted);
+            // Signing out affects this Microsoft entry only. An unrelated app may
+            // already have replaced that entry with a newer sign-in.
+            if (connected && !TemporaryEnvironment && selected is { SignIn: not null } item && CanSignIn)
+            {
+                try { selected = catalog.Remove(item.Id, true, item.Revision); }
+                catch (InvalidOperationException) { /* A concurrent update invalidated this snapshot. */ }
+                catch (Exception e) when (StorageError(e))
+                {
+                    EndSession();
+                    throw new InvalidOperationException("Windows could not forget this sign-in. Try again or remove the saved environment.");
+                }
+            }
+            EndSession();
         }
     }
-    public void Forget() => Stop(saved);
+
+    public void EndSession()
+    {
+        lock (gate)
+        {
+            Stop(null);
+            connected = false;
+            SetProfile(persisted);
+        }
+    }
+
+    public void Forget()
+    {
+        lock (gate)
+        {
+            if (SelectedEnvironmentId is Guid id) Forget(id);
+            else Stop(saved);
+        }
+    }
+
     public void Dispose() => Stop(null, true);
 
     private void Stop(CredentialStore? forget, bool disposing = false)
@@ -154,51 +267,94 @@ public sealed class DesktopIdentity : IDesktopIdentity
         }
     }
 
-    public Task<LiveAccess> ConnectAsync(nint owner, string method, bool remember, CancellationToken ct) =>
+    public Task<LiveAccess> ConnectAsync(nint owner, string method, bool remember, CancellationToken ct)
+        => ConnectCoreAsync(owner, null, method, remember, ct);
+
+    public Task<LiveAccess> ConnectSavedAsync(nint owner, Guid environmentId, string method, bool remember, CancellationToken ct)
+        => ConnectCoreAsync(owner, environmentId, method, remember, ct);
+
+    private Task<LiveAccess> ConnectCoreAsync(nint owner, Guid? id, string method, bool remember, CancellationToken ct) =>
         RunAsync(async token =>
         {
             var setup = method == "connectionString";
-            if (setup && (ConfigLocked || remember))
+            var quick = method == "saved";
+            if (setup && (ConfigLocked || remember || id != null) ||
+                id != null && (ConfigLocked || id == Guid.Empty || method == "reconnect") ||
+                quick && (id == null || remember))
                 throw new InvalidOperationException("This connection method is not available.");
             IdentityPrompt.RequireOwner(owner);
             using var input = setup
                 ? await IdentityPrompt.RunAsync(owner, window => ConnectionPrompt.Show(window, token), token)
                 : null;
-            var target = input == null ? profile : await ResolveAsync(input, token);
+            var entry = setup ? null : id is Guid key ? catalog.Get(key) :
+                SelectedEnvironmentId is Guid current ? catalog.Get(current) : null;
+            if (id == null && entry != null && entry.Revision != selected?.Revision)
+                throw EnvironmentCatalog.Changed();
+            var target = input != null ? await ResolveAsync(input, token) : entry?.Profile ?? profile;
             if (target == null) throw new InvalidOperationException("No Dataverse environment is configured.");
-            var selected = input?.Method ?? method;
-            bool personal = selected is "microsoft" or "browser";
+            var selectedMethod = input?.Method ?? (quick ?
+                target.ApplicationId != Guid.Empty ? "reconnect" : entry!.Browser ? "browser" : "microsoft" : method);
+            bool personal = selectedMethod is "microsoft" or "browser";
             if (personal ? target.PublicClientId == Guid.Empty :
-                target.ApplicationId == Guid.Empty || selected is not ("secret" or "pfx" or "installed" or "reconnect"))
+                target.ApplicationId == Guid.Empty || selectedMethod is not ("secret" or "pfx" or "installed" or "reconnect"))
                 throw new InvalidOperationException("This sign-in method is not configured.");
-            var credentials = setup ? null : saved;
-            if ((!personal && remember || selected == "reconnect") && credentials == null)
+            var retain = input?.RememberSignIn ?? remember;
+            var credentials = setup || entry != null ? null : saved;
+            if (retain && input?.RememberEnvironment != true && entry == null && (personal || credentials == null) ||
+                selectedMethod == "reconnect" && entry?.SignIn == null && credentials?.Exists != true)
                 throw new InvalidOperationException("Save this environment before remembering or reusing credentials.");
 
             using var prompted = personal || input?.Credential != null ? null :
                 await IdentityPrompt.RunAsync(owner, window => IdentityPrompt.Application(
-                    window, target, selected, remember, credentials, token), token);
+                    window, target, selectedMethod, retain, credentials, token, entry), token);
             var credential = input?.Credential ?? prompted;
             token.ThrowIfCancellationRequested();
-            var result = personal
-                ? await PersonalAsync(target, owner, selected == "microsoft", token)
-                : await ApplicationAsync(target, credential!, token);
-            if (string.IsNullOrEmpty(result.AccessToken) || result.ExpiresOn <= DateTimeOffset.UtcNow ||
-                ((personal || !string.IsNullOrEmpty(result.TenantId)) &&
-                    (!Guid.TryParse(result.TenantId, out var tenant) || tenant != target.TenantId)))
-                throw new InvalidOperationException("Microsoft sign-in did not verify the expected tenant.");
-
-            using var http = new HttpClient(DataverseTransport.CreateHandler());
-            var verified = await VerifyAsync(new DataverseClient(http), target, result.AccessToken,
-                credential?.ExpectedUser, token, discoverOrganization: input != null && input.OrganizationId == null);
-            if (credential != null && remember && selected != "reconnect")
-                Save(credentials!, credential, verified.UserId, token);
-            var label = personal ? (result.Account?.Username ?? "Microsoft account") : "Application user";
-            return new LiveAccess(verified, result.AccessToken, label, result.ExpiresOn, !personal)
+            byte[]? cache = null, refreshed = null;
+            try
             {
-                NextProfile = input == null ? null : target with { OrganizationId = verified.Environment.OrganizationId },
-                SaveEnvironment = input?.RememberEnvironment == true
-            };
+                Guid? expectedUser = credential?.ExpectedUser;
+                if (personal && quick && entry?.SignIn != null)
+                {
+                    cache = SavedSignIn.Cache(entry, out var expected);
+                    expectedUser = expected;
+                    retain = true;
+                }
+                var result = personal
+                    ? await MicrosoftSignIn.AcquireAsync(target, owner, selectedMethod == "microsoft", cache,
+                        token, bytes => refreshed = bytes)
+                    : await ApplicationAsync(target, credential!, token);
+                if (string.IsNullOrEmpty(result.AccessToken) || result.ExpiresOn <= DateTimeOffset.UtcNow ||
+                    ((personal || !string.IsNullOrEmpty(result.TenantId)) &&
+                        (!Guid.TryParse(result.TenantId, out var tenant) || tenant != target.TenantId)))
+                    throw new InvalidOperationException("Microsoft sign-in did not verify the expected tenant.");
+
+                using var http = new HttpClient(DataverseTransport.CreateHandler());
+                var verified = await VerifyAsync(new DataverseClient(http), target, result.AccessToken,
+                    expectedUser, token, discoverOrganization: input != null && input.OrganizationId == null);
+                token.ThrowIfCancellationRequested();
+                target = target with { OrganizationId = verified.Environment.OrganizationId };
+                byte[]? protectedData = null;
+                if (retain && credentials != null && credential != null) Save(credentials, credential, verified.UserId, token);
+                else if (retain)
+                {
+                    var value = personal ? refreshed : credential?.Value;
+                    if (value == null) throw new InvalidOperationException("Microsoft did not provide a reusable sign-in.");
+                    protectedData = SavedSignIn.Protect(target, verified.UserId, value, credential?.Kind);
+                }
+                var label = personal ? (result.Account?.Username ?? "Microsoft account") : "Application user";
+                return new LiveAccess(verified, result.AccessToken, label, result.ExpiresOn, !personal)
+                {
+                    NextProfile = setup || entry != null ? target : null,
+                    SaveEnvironment = input?.RememberEnvironment ?? entry != null,
+                    SavedId = entry?.Id, Revision = entry?.Revision, ProtectedSignIn = protectedData,
+                    Browser = selectedMethod == "browser"
+                };
+            }
+            finally
+            {
+                if (cache != null) CryptographicOperations.ZeroMemory(cache);
+                if (refreshed != null) CryptographicOperations.ZeroMemory(refreshed);
+            }
         }, ct);
 
     internal static async Task<DesktopProfile> ResolveAsync(ConnectionInput input, CancellationToken ct)
@@ -222,18 +378,6 @@ public sealed class DesktopIdentity : IDesktopIdentity
         var verified = await dataverse.VerifyAsync(identity.Environment, accessToken, false, ct);
         profile.Check(verified, identity.UserId);
         return verified;
-    }
-
-    private static Task<AuthenticationResult> PersonalAsync(DesktopProfile target, nint owner, bool broker,
-        CancellationToken ct)
-    {
-        var app = PublicClientApplicationBuilder.Create(target.PublicClientId.ToString("D"))
-            .WithAuthority(AzureCloudInstance.AzurePublic, target.TenantId)
-            .WithRedirectUri("http://localhost")
-            .WithParentActivityOrWindow(() => owner);
-        if (broker) app.WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows));
-        return app.Build().AcquireTokenInteractive([target.Origin.AbsoluteUri + "user_impersonation"])
-            .WithUseEmbeddedWebView(false).WithPrompt(Prompt.SelectAccount).ExecuteAsync(ct);
     }
 
     internal static async Task<AuthenticationResult> ApplicationAsync(DesktopProfile target, DesktopCredential credential,

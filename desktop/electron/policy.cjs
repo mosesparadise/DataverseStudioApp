@@ -42,11 +42,12 @@ function allowPermission(window, web, permission, details) {
 
 // Only the native process handles authentication. A connection request describes
 // the method, never the credential, a certificate path or a target URL.
-const methods = new Set(['microsoft', 'browser', 'pfx', 'installed', 'secret', 'reconnect', 'connectionString'])
+const methods = new Set(['microsoft', 'browser', 'pfx', 'installed', 'secret', 'reconnect', 'connectionString', 'saved'])
 const fields = {
     session: [], ready: [], signout: [], confirm: [], cancel: [],
-    removeEnvironment: ['scope'], select: ['scope'], forget: ['live'], resolve: ['link'], share: ['scope', 'traceId'],
-    connect: ['scope', 'method', 'remember', 'live'],
+    select: ['scope'], resolve: ['link'], share: ['scope', 'traceId'],
+    removeEnvironment: ['scope', 'environmentId'], forget: ['scope', 'environmentId', 'live'],
+    connect: ['scope', 'environmentId', 'method', 'remember', 'live'],
     search: ['scope', 'from', 'to', 'requestId', 'classify', 'typeName', 'entity', 'message', 'mode',
         'minDepth', 'maxDepth', 'minDurationMs', 'stepId'],
     open: ['scope', 'correlationId', 'traceId', 'classify'],
@@ -70,12 +71,18 @@ function requestJSON(message, smoke) {
             (body.error !== undefined && body.error !== 'startupControls')) return
     } else if (Object.values(body).some(value =>
         typeof value !== 'string' && typeof value !== 'boolean' && !Number.isSafeInteger(value))) return
-    if (fields[action].includes('scope') && !['connect', 'removeEnvironment'].includes(action) && !guid(body.scope)) return
-    for (const key of ['scope', 'requestId', 'stepId', 'correlationId', 'traceId', 'snapshotId'])
+    if (fields[action].includes('scope') && !fields[action].includes('environmentId') && !guid(body.scope)) return
+    for (const key of ['scope', 'environmentId', 'requestId', 'stepId', 'correlationId', 'traceId', 'snapshotId'])
         if (key in body && !guid(body[key])) return
+    const emptyId = '00000000-0000-0000-0000-000000000000'
+    if (body.scope === emptyId || body.environmentId === emptyId) return
     if (action === 'detail' && !['messageblock', 'exceptiondetails'].includes(body.field)) return
-    if (action === 'connect' && (!methods.has(body.method) || body.live !== true || typeof body.remember !== 'boolean')) return
-    if (action === 'connect' && body.method === 'connectionString' && body.remember) return
+    if (action === 'connect') {
+        if (!methods.has(body.method) || body.live !== true || typeof body.remember !== 'boolean') return
+        if (body.method === 'saved' && (!Object.hasOwn(body, 'environmentId') || body.remember)) return
+        if (['connectionString', 'reconnect'].includes(body.method) &&
+            (Object.hasOwn(body, 'environmentId') || body.remember)) return
+    }
     if (action === 'forget' && body.live !== true) return
     if (action === 'resolve' && !desktopLink(body.link)) return
     const json = JSON.stringify({id, action, body})

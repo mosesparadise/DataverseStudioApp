@@ -23,8 +23,9 @@ internal sealed partial class DesktopSession : IDisposable
     internal nint Owner { get; set; }
     public event Action? Changed;
 
-    internal DesktopSession(string candidate, string folder, string mode, bool localTest = false) : this(candidate,
-        mode.Length > 0 ? DesktopIdentity.Offline(folder) : new DesktopIdentity(folder, localTest),
+    internal DesktopSession(string candidate, string folder, string mode, bool localTest = false,
+        string? sharedDirectory = null) : this(candidate,
+        mode.Length > 0 ? DesktopIdentity.Offline(folder) : new DesktopIdentity(folder, localTest, sharedDirectory),
         new HttpClient(DataverseTransport.CreateHandler()) { Timeout = TimeSpan.FromSeconds(40) }, mode.Length > 0) { }
 
     internal DesktopSession(string candidate, IDesktopIdentity identity, HttpClient http, bool automation = false)
@@ -42,25 +43,34 @@ internal sealed partial class DesktopSession : IDisposable
         _ => "dsv-test"
     };
 
-    private object State(Guid? reopen = null, string? error = null) => new
+    private object State(Guid? reopen = null, string? error = null, string? sessionWarning = null)
     {
-        candidate, smoke = automation, automation, active = active?.Scope,
-        environmentName = automation ? null : identity.EnvironmentName,
-        liveConfigured = !automation && (identity.CanSignIn || identity.CanUseApplication),
-        canSignIn = !automation && identity.CanSignIn,
-        canUseApplication = !automation && identity.CanUseApplication,
-        remembered = !automation && identity.Remembered,
-        configLocked = !automation && identity.ConfigLocked,
-        temporaryEnvironment = !automation && identity.TemporaryEnvironment,
-        savedEnvironment = !automation && identity.SavedEnvironment,
-        savedEnvironmentName = automation ? null : identity.SavedEnvironmentName,
-        workspaces = active == null ? [] : new[] { active.Display() },
-        pendingLink = active != null && pending is { } p && p.Scope == active.Scope ? new
+        // Listing refreshes the signed-out selection after another host updates the catalog.
+        // Read the rest of the state only after the selection has been reconciled.
+        var showSaved = !automation && !identity.ConfigLocked;
+        var environments = showSaved ? identity.Environments : [];
+        return new
         {
-            name = active.Live.Target.Environment.Name, account = active.Live.Account, managed = false
-        } : null,
-        reopenTraceId = reopen, linkError = error
-    };
+            candidate, smoke = automation, automation, active = active?.Scope, sessionWarning = sessionWarning ?? (showSaved ? identity.StorageWarning : null),
+            environmentName = automation ? null : identity.EnvironmentName,
+            liveConfigured = !automation && (identity.CanSignIn || identity.CanUseApplication),
+            canSignIn = !automation && identity.CanSignIn,
+            canUseApplication = !automation && identity.CanUseApplication,
+            remembered = !automation && identity.Remembered,
+            configLocked = !automation && identity.ConfigLocked,
+            temporaryEnvironment = !automation && identity.TemporaryEnvironment,
+            savedEnvironment = showSaved && identity.SavedEnvironment,
+            savedEnvironmentName = showSaved ? identity.SavedEnvironmentName : null,
+            environments,
+            selectedEnvironmentId = showSaved && !identity.TemporaryEnvironment ? identity.SelectedEnvironmentId : null,
+            workspaces = active == null ? [] : new[] { active.Display() },
+            pendingLink = active != null && pending is { } p && p.Scope == active.Scope ? new
+            {
+                name = active.Live.Target.Environment.Name, account = active.Live.Account, managed = false
+            } : null,
+            reopenTraceId = reopen, linkError = error
+        };
+    }
 
     private DesktopWorkspace Find(JsonElement body)
     {
@@ -79,16 +89,89 @@ internal sealed partial class DesktopSession : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (body.ValueKind != JsonValueKind.Object) throw new DesktopError("Invalid request.");
             if (action is "search" or "open" or "detail") return TraceAsync(Find(body), action, body);
-            if (action is "connect" or "removeEnvironment")
+            if (action is "connect" or "removeEnvironment" or "forget")
             {
-                var keys = new HashSet<string>(StringComparer.Ordinal);
-                if (body.EnumerateObject().Any(p => !keys.Add(p.Name)) ||
-                    body.TryGetProperty("scope", out var token) && (token.ValueKind != JsonValueKind.String || !token.TryGetGuid(out _)))
-                    throw new DesktopError("Invalid connection request.");
+                var target = ConnectionTarget(action, body);
+                if (action == "connect") return ConnectAsync(body, target);
+                return Task.FromResult(ChangeSaved(action, body, target));
             }
-            if (action == "connect") return ConnectAsync(body);
             return Task.FromResult(Apply(action, body));
         }
+    }
+
+    // Only an opaque catalog ID can cross this boundary. Scope always describes the
+    // workspace being left, never the environment to which the new lease will belong.
+    private SavedEnvironmentInfo? ConnectionTarget(string action, JsonElement body)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in body.EnumerateObject())
+        {
+            var allowed = field.Name switch
+            {
+                "scope" or "environmentId" => true,
+                "method" or "remember" => action == "connect",
+                "live" => action != "removeEnvironment",
+                _ => false
+            };
+            if (!allowed || !keys.Add(field.Name)) throw new DesktopError("Invalid connection request.");
+        }
+        static Guid Id(JsonElement field) =>
+            field.ValueKind == JsonValueKind.String && field.TryGetGuid(out var id) && id != Guid.Empty
+                ? id : throw new DesktopError("Invalid connection request.");
+
+        if (automation) throw new DesktopError("Live connections are unavailable.");
+        var byId = body.TryGetProperty("environmentId", out var id);
+        if (body.TryGetProperty("scope", out var scope))
+        {
+            if (Id(scope) != active?.Scope)
+                throw new DesktopError("This connection changed. Select the environment again.");
+        }
+        else if (active != null && (byId || action != "forget" || identity.SelectedEnvironmentId != null))
+            throw new DesktopError("This connection changed. Select the environment again.");
+        if (!byId) return null;
+        if (identity.ConfigLocked) throw new DesktopError("This environment is managed.");
+        var target = Id(id);
+        return identity.Environments.FirstOrDefault(e => e.Id == target)
+            ?? throw new DesktopError("This saved environment is unavailable. Refresh the list and try again.");
+    }
+
+    private object ChangeSaved(string action, JsonElement body, SavedEnvironmentInfo? target)
+    {
+        var current = target == null || !identity.TemporaryEnvironment && target.Id == identity.SelectedEnvironmentId;
+        try
+        {
+            if (action == "removeEnvironment")
+            {
+                if (identity.ConfigLocked) throw new DesktopError("This environment is managed.");
+                if (target != null) identity.RemoveEnvironment(target.Id);
+                else
+                {
+                    var selected = identity.SelectedEnvironmentId;
+                    if (!identity.SavedEnvironment || identity.Environments.Count > 1 || selected != identity.SelectedEnvironmentId)
+                        throw new DesktopError("Select a saved environment to remove.");
+                    identity.RemoveEnvironment();
+                }
+            }
+            else
+            {
+                if (!body.TryGetProperty("live", out var live) || live.ValueKind != JsonValueKind.True ||
+                    target is { Remembered: false })
+                    throw new DesktopError("No stored credential.");
+                if (target != null) identity.Forget(target.Id);
+                else identity.Forget();
+            }
+        }
+        catch (Exception e) when (IdentityError(e))
+        {
+            throw new DesktopError("Studio could not update this saved environment. Refresh the list and check Windows storage access.");
+        }
+
+        if (current && (target != null || action == "removeEnvironment" ||
+            active?.Live.Application == true || identity.SelectedEnvironmentId != null))
+            Clear();
+        else
+            generation++; // Invalidate a pending connection without disturbing the active investigation.
+        return State();
     }
 
     private object Apply(string action, JsonElement body)
@@ -96,22 +179,10 @@ internal sealed partial class DesktopSession : IDisposable
         switch (action)
         {
             case "session": return State();
-            case "signout": identity.SignOut(); Clear(); break;
+            case "signout":
+                return State(sessionWarning: EndCurrent(signOut: true) ? null :
+                    "The session ended, but Windows could not remove the saved sign-in. Use Forget or remove the environment to retry.");
             case "select": Find(body); break;
-            case "removeEnvironment":
-                if (automation || identity.ConfigLocked || !identity.SavedEnvironment ||
-                    body.EnumerateObject().Any(p => p.Name != "scope")) throw new DesktopError("No saved environment.");
-                if (active != null || body.TryGetProperty("scope", out _)) Find(body);
-                try { identity.RemoveEnvironment(); }
-                catch (Exception e) when (e is UnauthorizedAccessException or IOException)
-                { throw new DesktopError("Windows could not remove this saved environment. Check storage access."); }
-                Clear();
-                break;
-            case "forget":
-                if (automation || !body.GetProperty("live").GetBoolean()) throw new DesktopError("No stored credential.");
-                identity.Forget();
-                if (active?.Live.Application == true) Clear();
-                break;
             case "share": return Share(Find(body), body.GetProperty("traceId").GetGuid());
             case "resolve": return Resolve(Text(body, "link"));
             case "confirm":
@@ -130,6 +201,21 @@ internal sealed partial class DesktopSession : IDisposable
         return State();
     }
 
+    private static bool IdentityError(Exception e) => e is UnauthorizedAccessException or IOException
+        or InvalidDataException or InvalidOperationException or CryptographicException;
+
+    private bool EndCurrent(bool signOut = false)
+    {
+        try
+        {
+            if (signOut) identity.SignOut();
+            else identity.EndSession();
+            return true;
+        }
+        catch (Exception e) when (IdentityError(e)) { return false; }
+        finally { Clear(); }
+    }
+
     private void Clear()
     {
         generation++;
@@ -144,33 +230,43 @@ internal sealed partial class DesktopSession : IDisposable
         lock (gate)
         {
             if (disposed || active == null || active.Live.Expires > DateTimeOffset.UtcNow) return;
-            identity.SignOut();
-            Clear();
+            EndCurrent();
             Changed?.Invoke();
         }
     }
 
-    private async Task<object> ConnectAsync(JsonElement body)
+    private async Task<object> ConnectAsync(JsonElement body, SavedEnvironmentInfo? target)
     {
-        if (automation || Owner == 0 ||
+        if (Owner == 0 ||
             !body.TryGetProperty("method", out var selection) || selection.ValueKind != JsonValueKind.String ||
             !body.TryGetProperty("remember", out var preference) || preference.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
             !body.TryGetProperty("live", out var live) || live.ValueKind != JsonValueKind.True)
             throw new DesktopError("Invalid connection request.");
         var method = selection.GetString()!;
         var remember = preference.GetBoolean();
-        if (body.EnumerateObject().Any(p => p.Name is not ("live" or "scope" or "method" or "remember")) ||
-            method == "connectionString" && (remember || identity.ConfigLocked) ||
-            method is not ("secret" or "pfx" or "installed" or "microsoft" or "browser" or "reconnect" or "connectionString"))
+        var allowed = method switch
+        {
+            "saved" => !remember && target != null && (!target.Application || target.Remembered),
+            "connectionString" => !remember && target == null && !identity.ConfigLocked,
+            "reconnect" => !remember && target == null,
+            "microsoft" or "browser" => target is not { Application: true },
+            "secret" or "pfx" or "installed" => target is not { Application: false },
+            _ => false
+        };
+        if (!allowed)
             throw new DesktopError("This connection cannot be opened.");
-        if (active != null || body.TryGetProperty("scope", out _))
-            Find(body);
         var attempt = generation;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(closing.Token, active?.Cancellation ?? default);
         LiveAccess verified;
         try
         {
-            verified = await identity.ConnectAsync(Owner, method, remember, lifetime.Token);
+            verified = target == null
+                ? await identity.ConnectAsync(Owner, method, remember, lifetime.Token)
+                : await identity.ConnectSavedAsync(Owner, target.Id, method, remember, lifetime.Token);
+        }
+        catch (Exception ex) when (target != null && IdentityError(ex))
+        {
+            throw new DesktopError("Studio could not reconnect. Refresh your saved environments or choose another sign-in option.");
         }
         catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException))
         {
@@ -182,8 +278,8 @@ internal sealed partial class DesktopSession : IDisposable
             if (disposed || attempt != generation || verified.Expires <= DateTimeOffset.UtcNow)
                 throw new DesktopError(Unavailable);
             try { identity.Accept(verified); }
-            catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidDataException)
-            { throw new DesktopError("Windows could not save this environment. Try a session-only connection."); }
+            catch (Exception e) when (IdentityError(e))
+            { throw new DesktopError("Studio could not save or switch environments. Refresh the list and check Windows storage access."); }
             Clear();
             active = new DesktopWorkspace(verified, identity.AccessLevel);
             return State();

@@ -1,6 +1,6 @@
 # Dataverse Studio for Windows
 
-[Specification](../specs/008-connection-strings/spec.md) · [Workflow](../.github/workflows/desktop.yml) · [Web developer guide](../docs/Developer-Guide.md)
+[Specification](../specs/009-saved-environments/spec.md) · [Workflow](../.github/workflows/desktop.yml) · [Web developer guide](../docs/Developer-Guide.md)
 
 WPF, Avalonia and Electron open the same read-only trace explorer. Each app starts disconnected and reads configuration for the current Windows user. No example environment, sample records or login is included. The apps run independently of the Studio web server.
 
@@ -22,7 +22,9 @@ AuthType=OAuth;Url=https://<org>.crm.dynamics.com;ClientId=<desktop-client-guid>
 
 Choose the trace access level and whether to save the environment. Review the target and sign in. See [Connect.md](Connect.md) for Microsoft, client secret, installed certificate and PFX examples, troubleshooting and switching environments. The same guide ships in each ZIP. No setup script is required.
 
-Each app can remember one verified environment for the current Windows user in `%LOCALAPPDATA%\DataverseStudio.Desktop\<host>\interactive`. A new session-only connection leaves the previous saved target intact. Signing out closes the workspace. Removing a saved environment deletes its local settings and protected application credential. Test settings in the old trial directory are ignored in Release. If upgrading from a trial, connect again from the app.
+All three releases share a list of verified environments for the current Windows user. Choose **Remember sign-in for this environment** on the native review screen to opt into quick reconnect. Select the environment in the header to switch. Each running host keeps its own active investigation. See [Switch between environments](Connect.md#switch-between-environments) for details.
+
+The list is protected by Windows DPAPI at `%LOCALAPPDATA%\DataverseStudio.Desktop\shared\environments.bin`. Use the UI to remove an entry or clear its credential. A fresh release starts disconnected. The first upgrade imports valid previous release slots from each host's `interactive` directory. Close older builds before upgrading. Matching organizations and client IDs are coalesced, preferring the host that starts the upgrade. The catalog is written before retiring migrated files. Subsequent launches ignore leftover slots. Trial settings stay separate and managed launches bypass this list.
 
 For development registration only, [Register-Desktop.ps1](Register-Desktop.ps1) checks the signed-in Azure CLI directory against `-TenantId`. Only an authorized administrator should run it with `-Create`, which can create a multitenant development registration and its home service principal. It assigns no roles, credentials or admin consent. Normal setup needs no directory changes. See [Windows broker configuration](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam).
 

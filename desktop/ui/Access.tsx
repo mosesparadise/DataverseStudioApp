@@ -1,10 +1,10 @@
 import {useState} from 'react'
 import {Btn, Dialog, Notice, Tool} from '../../src/Studio.Client/src/Controls'
 import {Icon, Logo} from '../../src/Studio.Client/src/Icon'
-import type {Commit, Connection, DesktopState, DesktopWorkspace} from './host'
+import type {Commit, Connection, DesktopState, DesktopWorkspace, SavedEnvironment} from './host'
 
 type Props = {state: DesktopState; active?: DesktopWorkspace; commit: Commit; busy: boolean}
-type IdentityMethod = Exclude<Connection, 'connectionString'>
+type IdentityMethod = Exclude<Connection, 'connectionString' | 'saved'>
 const methods: Record<IdentityMethod, [string, string]> = {
     microsoft: ['Microsoft account', 'Choose a work or school account in the Microsoft sign-in window.'],
     browser: ['Microsoft in browser', 'Finish signing in through your default browser, then return to Studio.'],
@@ -21,9 +21,26 @@ export const accessNote = (w: DesktopWorkspace) =>
     w.capabilities.classify ? 'You can check exception status. Message and exception text are unavailable.' :
         'This connection can read trace metadata. Message and exception text are unavailable.'
 
-// This is the complete argument list sent to the host. It decides the target, access and credential prompt.
-function connect({active, commit}: Props, method: Connection, remember = false) {
-    return commit('connect', {live: true, method, remember, ...(active ? {scope: active.scope} : {})})
+// Only an opaque saved ID crosses the bridge. The host owns the URL, access and sign-in material.
+function reference(active?: DesktopWorkspace, target?: SavedEnvironment) {
+    return {...(active ? {scope: active.scope} : {}), ...(target ? {environmentId: target.id} : {})}
+}
+
+function connect({active, commit}: Props, method: Connection, remember = false, target?: SavedEnvironment) {
+    return commit('connect', {live: true, method, remember, ...reference(active, target)})
+}
+
+const accessLabels = {Metadata: 'Metadata only', Classify: 'Exception status', Detail: 'Masked details'}
+const shortClient = (item: SavedEnvironment) => '…' + item.clientId.slice(-8)
+const signInLabel = (item: SavedEnvironment) =>
+    item.application ? 'Service principal' : item.browser ? 'Microsoft in browser' : 'Microsoft account'
+
+function TargetDetails({item}: {item: SavedEnvironment}) {
+    return <div className="d-target"><Icon name="database" size={20}/>
+        <div><strong>{item.name}</strong>
+            <small>{item.host} · {accessLabels[item.accessLevel]}</small>
+            <small>{signInLabel(item)} · Client ID {item.clientId}</small></div>
+    </div>
 }
 
 // The renderer receives no connection string. Only the native Windows dialog can enter or parse one.
@@ -41,29 +58,32 @@ export function ConnectionStringAction(props: Props & {primary?: boolean; failed
         onClick={() => void start()}>{opening ? 'Continue in the Windows dialog…' : 'Connect with a connection string'}</Btn>
 }
 
-export function RemoveEnvironment({state, active, commit, busy}: Props) {
+export function RemoveEnvironment({state, active, commit, busy, target}: Props & {target?: SavedEnvironment}) {
     const [confirming, confirm] = useState(false)
     const [error, warn] = useState('')
-    if (!state.savedEnvironment || state.configLocked || state.automation) return null
+    if (state.configLocked || state.automation || (!target && (!state.savedEnvironment || state.environments?.length))) return null
+    const closesWorkspace = active && (!target || target.id === state.selectedEnvironmentId)
     const close = () => {if (!busy) {confirm(false); warn('')}}
     async function remove() {
         warn('')
         try {
-            await commit('removeEnvironment', active ? {scope: active.scope} : {})
+            await commit('removeEnvironment', reference(active, target))
             confirm(false)
         } catch (e) {warn((e as Error).message)}
     }
     return <>
-        <Btn icon="trash" kind="text-btn" disabled={busy} aria-haspopup="dialog" onClick={() => confirm(true)}>
-            Remove saved environment</Btn>
+        {target ? <Tool icon="trash" label={'Remove ' + target.name} disabled={busy} aria-haspopup="dialog" onClick={() => confirm(true)}/> :
+            <Btn icon="trash" kind="text-btn" disabled={busy} aria-haspopup="dialog" onClick={() => confirm(true)}>
+                Remove saved environment</Btn>}
         {confirming && <Dialog title="Remove saved environment?" close={close} footer={<>
             <Btn disabled={busy} onClick={close}>Cancel</Btn>
             <Btn kind="danger" disabled={busy} onClick={() => void remove()}>{busy ? 'Removing…' : 'Remove from this device'}</Btn>
         </>}>
             <div className="d-form">
-                <p>Studio will remove the local settings for <strong>{state.savedEnvironmentName || 'your saved environment'}</strong> and
-                    any associated saved application credential for this Windows user.</p>
-                {active && <p>This also closes your current workspace in <strong>{active.name}</strong>.</p>}
+                {target && <TargetDetails item={target}/>}
+                <p>Studio will remove {target ? 'this environment' : <strong>{state.savedEnvironmentName || 'your saved environment'}</strong>} and
+                    its saved sign-in from all three desktop apps for this Windows user.</p>
+                {closesWorkspace && <p>This also closes your current workspace in <strong>{active.name}</strong>.</p>}
                 <p>Your Dataverse environment and Microsoft Entra registration stay unchanged.</p>
                 {error && <Notice danger>{error}</Notice>}
             </div>
@@ -71,24 +91,31 @@ export function RemoveEnvironment({state, active, commit, busy}: Props) {
     </>
 }
 
-export function ConnectionDialog(props: Props & {close: () => void}) {
+export function ConnectionDialog(props: Props & {close: () => void; target?: SavedEnvironment}) {
     const {state, active, commit, busy, close} = props
+    const target = props.target ?? state.environments?.find(item => item.id === state.selectedEnvironmentId)
+    const personal = target ? !target.application : state.canSignIn
+    const application = target ? target.application : state.canUseApplication
+    const remembered = target?.remembered ?? state.remembered
+    const temporary = !target && state.temporaryEnvironment
     const [remember, save] = useState(false)
-    const [method, choose] = useState<IdentityMethod>(state.canSignIn ? 'microsoft' :
-        state.remembered ? 'reconnect' : 'secret')
+    const [method, choose] = useState<IdentityMethod>(personal ? target?.browser ? 'browser' : 'microsoft' :
+        remembered ? 'reconnect' : 'secret')
     const [error, warn] = useState('')
     const [confirmForget, ask] = useState(false)
     const [forgetting, setForgetting] = useState(false)
     const direct = method === 'secret' || method === 'pfx' || method === 'installed'
     const available = (m: IdentityMethod) => m === 'microsoft' || m === 'browser' ?
-        state.canSignIn : state.canUseApplication && (m !== 'reconnect' || state.remembered)
+        personal : application && (m !== 'reconnect' || remembered)
+    const closesWorkspace = active && (!target || target.id === state.selectedEnvironmentId)
+    const mayRemember = !temporary && (direct || (!!target && personal))
     async function submit() {
         warn('')
         try {
             if (confirmForget) {
                 setForgetting(true)
-                await commit('forget', {live: true})
-            } else await connect(props, method, direct && !state.temporaryEnvironment && remember)
+                await commit('forget', {live: true, ...(target ? reference(active, target) : {})})
+            } else await connect(props, target && method === 'reconnect' ? 'saved' : method, mayRemember && remember, target)
             close()
         } catch (e) {warn((e as Error).message)}
         finally {setForgetting(false)}
@@ -101,15 +128,15 @@ export function ConnectionDialog(props: Props & {close: () => void}) {
     return <Dialog title={confirmForget ? 'Forget saved credential?' : 'Connect an identity'} close={cancel}
         footer={<><Btn disabled={busy} onClick={cancel}>Cancel</Btn>
             <Btn kind={confirmForget ? 'danger' : 'primary'} disabled={busy || (confirmForget ?
-                !state.remembered : !state.liveConfigured || !available(method))} onClick={submit}>
+                !remembered : (!target && !state.liveConfigured) || !available(method))} onClick={submit}>
                 {busy ? forgetting ? 'Removing…' : 'Waiting for access…' :
                     confirmForget ? 'Forget credential' : method === 'reconnect' ? 'Reconnect' : 'Connect'}</Btn></>}>
         <div className="d-form">
-            <div className="d-target"><Icon name="database" size={20}/>
+            {target ? <TargetDetails item={target}/> : <div className="d-target"><Icon name="database" size={20}/>
                 <div><strong>{active?.name || environment(state)}</strong>
-                    <small>{active?.url || 'Dataverse'} · Read-only</small></div></div>
-            {confirmForget ? <p>Remove the saved application credential for this Windows user and close its workspace.
-                The application credential in Microsoft Entra stays valid.</p> : <>
+                    <small>{active?.url || 'Dataverse'} · Read-only</small></div></div>}
+            {confirmForget ? <p>Forget this sign-in {target ? 'in all three desktop apps' : 'in this desktop app'} for your Windows account.
+                {closesWorkspace && ' This closes your current workspace.'} The saved environment stays available.</p> : <>
                 {active && <p>Connected as <strong>{active.account}</strong>. Connecting again closes the current investigation.</p>}
                 <label className="live-input">Sign-in method
                     <select disabled={busy} value={method} onChange={e => {
@@ -122,15 +149,18 @@ export function ConnectionDialog(props: Props & {close: () => void}) {
                     </select>
                 </label>
                 <p>{methods[method][1]}</p>
-                {direct && state.temporaryEnvironment && <Notice>This environment is open for this session only. Save the environment first to remember application credentials.</Notice>}
-                {direct && !state.temporaryEnvironment && <><label className="live-check"><input type="checkbox" checked={remember} disabled={busy}
-                    onChange={e => save(e.target.checked)}/>Remember credentials on this device</label>
-                    {remember && <Notice>Windows protects {method === 'pfx' ? 'the PFX and private key' :
+                {direct && temporary && <Notice>This environment is open for this session only. Save the environment first to remember application credentials.</Notice>}
+                {mayRemember && <><label className="live-check"><input type="checkbox" checked={remember} disabled={busy}
+                    onChange={e => save(e.target.checked)}/>{direct ? 'Remember credentials on this device' : 'Remember Microsoft sign-in on this device'}</label>
+                    {remembered && !remember && <Notice>Studio will keep the previous sign-in for future connections. Select Remember to replace it.</Notice>}
+                    {remember && (direct ? <Notice>Windows protects {method === 'pfx' ? 'the PFX and private key' :
                         method === 'installed' ? 'a reference to the certificate' : 'the application secret'} for your user account.
-                        {state.remembered && ' This replaces the saved credential.'} Signing out keeps it for reconnecting.</Notice>}</>}
-                {state.remembered && <Btn icon="trash" disabled={busy} onClick={() => {ask(true); warn('')}}>
+                        {remembered && ' This replaces the saved credential.'} Signing out keeps it for reconnecting.</Notice> :
+                        <Notice>Studio can reuse this Microsoft sign-in across the desktop apps. Microsoft may still require verification.
+                            Signing out clears this saved Microsoft sign-in.</Notice>)}</>}
+                {remembered && <Btn icon="trash" disabled={busy} onClick={() => {ask(true); warn('')}}>
                     Forget remembered credential</Btn>}
-                {!state.configLocked && <div className="d-change">
+                {!state.configLocked && !props.target && <div className="d-change">
                     <strong>Use another environment</strong>
                     <ConnectionStringAction {...props} failed={e => warn(e.message)}/>
                     <EnvironmentHint state={state}/>
@@ -143,11 +173,91 @@ export function ConnectionDialog(props: Props & {close: () => void}) {
 
 export function EnvironmentHint({state}: {state: DesktopState}) {
     if (state.configLocked) return <small>Your launch settings control the environment.</small>
-    return <small className="d-environment-hint">{state.temporaryEnvironment && <strong>Session only. </strong>}{state.savedEnvironment ?
-        <>After sign-out, Studio returns to <strong>{state.savedEnvironmentName || 'your saved environment'}</strong>.
-            Saving another environment replaces these settings and any saved credential after verification.</> :
-        <>Studio can remember one environment for this Windows user. Clear <strong>Remember this environment on this PC</strong> to connect for this session only.</>}
+    return <small className="d-environment-hint">{state.temporaryEnvironment && <strong>Session only. </strong>}
+        WPF, Avalonia and Electron share saved environments for your Windows account.
+        {state.temporaryEnvironment ? ' Signing out leaves the saved list unchanged.' :
+            ' Choose whether to remember your sign-in in the Windows dialog.'}
     </small>
+}
+
+export function SavedEnvironments(props: Props) {
+    const {state, active, commit, busy} = props
+    const [query, search] = useState('')
+    const [options, configure] = useState<SavedEnvironment>()
+    const [opening, mark] = useState('')
+    const [error, warn] = useState('')
+    if (state.configLocked || state.automation || !state.environments) return null
+    const entries = state.environments
+    const filter = query.toLowerCase().trim()
+    const results = entries.filter(item => !filter ||
+        [item.name, item.host, item.clientId, signInLabel(item)].some(value => value.toLowerCase().includes(filter)))
+    async function start(item: SavedEnvironment) {
+        warn('')
+        if (item.application && !item.remembered) {
+            configure(item)
+            return
+        }
+        mark(item.id)
+        try {await connect(props, 'saved', false, item)}
+        catch (e) {warn((e as Error).message)}
+        finally {mark('')}
+    }
+    async function refresh() {
+        warn('')
+        try {await commit('session', {})}
+        catch (e) {warn((e as Error).message)}
+    }
+    if (!entries.length && !active) return <>
+        <Btn kind="text-btn" icon="refresh" disabled={busy} onClick={() => void refresh()}>Refresh saved environments</Btn>
+        {error && <Notice danger>{error}</Notice>}
+    </>
+    return <section className="d-catalog" aria-label="Saved environments">
+        <div className="d-catalog-head">
+            <h2>Saved environments <span aria-live="polite">{filter ? results.length + ' of ' : ''}{entries.length}</span></h2>
+            <Tool icon="refresh" label="Refresh saved environments" disabled={busy} onClick={() => void refresh()}/>
+        </div>
+        {(entries.length > 3 || query) && <label className="d-catalog-search">
+            <Icon name="search" size={16}/>
+            <input type="search" aria-label="Search saved environments" autoComplete="off" spellCheck={false}
+                placeholder="Search by name, host or client ID" value={query} onChange={e => search(e.target.value)}/>
+        </label>}
+        {error && <Notice danger>{error}</Notice>}
+        {!results.length ? <p className="d-catalog-empty">{filter ? 'No saved environments match your search.' :
+            'Save an environment in the connection dialog or refresh to see changes from another desktop app.'}</p> :
+            <ul className="d-catalog-list">
+                {results.map(item => {
+                    const selected = item.id === state.selectedEnvironmentId
+                    const connected = !!active && selected
+                    const needsCredential = item.application && !item.remembered
+                    const action = active ? 'Switch' : item.remembered ? 'Reconnect' : 'Connect'
+                    const ambiguous = entries.some(other => other.id !== item.id && other.host === item.host &&
+                        other.clientId !== item.clientId && shortClient(other) === shortClient(item))
+                    return <li key={item.id} aria-current={connected || undefined}
+                        aria-label={item.name + ' · ' + item.host + ' · ' + item.clientId}>
+                        <div className="d-catalog-entry">
+                            <strong>{item.name}</strong>
+                            {!active && selected && <span className="d-catalog-tag">Last used</span>}
+                            <span className="d-catalog-credential">{item.remembered ? 'Sign-in saved' :
+                                needsCredential ? 'Credential required' : ''}</span>
+                            <div>{item.host} · <span title={'Client ID ' + item.clientId}>
+                                Client {ambiguous ? item.clientId : shortClient(item)}</span></div>
+                            <div>{signInLabel(item)} · {accessLabels[item.accessLevel]}</div>
+                        </div>
+                        <div className="d-catalog-actions">
+                            {connected ? <strong><Icon name="checkCircle" size={15}/>Active</strong> :
+                                <Btn kind={!active && selected ? 'primary' : 'secondary'} disabled={busy}
+                                    aria-haspopup={needsCredential ? 'dialog' : undefined}
+                                    aria-label={action + (active ? ' to ' : ' ') + item.name}
+                                    onClick={() => void start(item)}>{opening === item.id ? 'Connecting…' : action}</Btn>}
+                            <Tool icon="settings" label={'Sign-in options for ' + item.name} disabled={busy}
+                                aria-haspopup="dialog" onClick={() => {warn(''); configure(item)}}/>
+                            <RemoveEnvironment {...props} target={item}/>
+                        </div>
+                    </li>
+                })}
+            </ul>}
+        {options && <ConnectionDialog {...props} target={options} close={() => configure(undefined)}/>}
+    </section>
 }
 
 function Examples() {
@@ -197,7 +307,8 @@ export function Landing(props: Props & {
     account: () => void; theme: boolean; toggle: () => void; issue: string; failed: (e: Error) => void
 }) {
     const {state, busy, account, theme, toggle, issue, failed} = props
-    const ready = state.liveConfigured && (state.canSignIn || state.canUseApplication)
+    const hasSaved = !state.configLocked && !state.automation && !!state.environments?.length
+    const ready = !hasSaved && state.liveConfigured && (state.canSignIn || state.canUseApplication)
     const [waiting, setWaiting] = useState<Connection>()
     async function start(method: Connection) {
         setWaiting(method)
@@ -219,12 +330,13 @@ export function Landing(props: Props & {
             <Tool icon={theme ? 'sun' : 'moon'} label="Toggle colour theme" onClick={toggle}/>
             <div>
                 <div className="eyebrow">DESKTOP · <span data-test="candidate">{state.candidate}</span></div>
-                <h1>{ready ? 'Connect to ' + environment(state) : 'Connect to Dataverse'}</h1>
-                {ready ? <p>Verify your identity to open Trace Explorer. Studio starts with trace metadata from the last 24 hours.</p>
+                <h1>{hasSaved ? 'Choose an environment' : ready ? 'Connect to ' + environment(state) : 'Connect to Dataverse'}</h1>
+                {hasSaved ? <p>Select a saved connection or add a new environment.</p> : ready ? <p>Verify your identity to open Trace Explorer. Studio starts with trace metadata from the last 24 hours.</p>
                     : state.configLocked ? <Notice danger>Review your Dataverse launch settings. The environment configuration is incomplete or invalid.</Notice>
                     : <p>Use a connection string or enter your environment URL and client ID in the Windows dialog.
                         Sign in with Microsoft or use a service principal.</p>}
                 {issue && <Notice danger>{issue}</Notice>}
+                {hasSaved && <SavedEnvironments {...props}/>}
                 <div className="d-options">
                     {ready && state.canSignIn && <Btn data-test="sign-in" kind="primary" disabled={busy}
                         onClick={() => void start('microsoft')}>
@@ -237,11 +349,12 @@ export function Landing(props: Props & {
                     {ready && <Btn disabled={busy} kind={state.canSignIn ? 'secondary' : 'primary'} onClick={account}
                         icon={state.canSignIn ? 'settings' : 'lock'}>
                         {state.canSignIn ? 'Other sign-in options' : 'Connect with an application'}</Btn>}
-                    <ConnectionStringAction {...props} primary={!ready}/>
+                    <ConnectionStringAction {...props} primary={!ready && !hasSaved}/>
                 </div>
                 {!state.configLocked && <Examples/>}
                 <EnvironmentHint state={state}/>
                 <RemoveEnvironment {...props}/>
+                {!hasSaved && <SavedEnvironments {...props}/>}
             </div>
         </section>
     </main>

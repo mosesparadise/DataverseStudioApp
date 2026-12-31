@@ -4,11 +4,17 @@ using Studio.Dataverse;
 
 namespace Studio.Identity;
 
-// Whitelist public fields. Never serialize a parsed connection string, credential, token, or session.
+// Read the original host-local slot for migration. Only whitelisted public fields
+// can become a verified profile in the shared catalog.
 internal sealed class EnvironmentStore(string directory)
 {
-    private sealed record Settings(string Origin, Guid TenantId, Guid OrganizationId,
-        Guid PublicClientId, Guid ApplicationId, string? DisplayName, string AccessLevel);
+    internal sealed record Settings(string Origin, Guid TenantId, Guid OrganizationId,
+        Guid PublicClientId, Guid ApplicationId, string? DisplayName, string AccessLevel)
+    {
+        internal static Settings From(DesktopProfile profile) => new(
+            profile.Origin.GetLeftPart(UriPartial.Authority), profile.TenantId, profile.OrganizationId,
+            profile.PublicClientId, profile.ApplicationId, profile.DisplayName, profile.AccessLevel);
+    }
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -21,7 +27,7 @@ internal sealed class EnvironmentStore(string directory)
 
     internal string FilePath { get; } = Path.Combine(directory, "environment.json");
 
-    private static DesktopProfile Validate(Settings saved)
+    internal static DesktopProfile Validate(Settings saved)
     {
         if (saved.TenantId == Guid.Empty || saved.OrganizationId == Guid.Empty ||
             (saved.PublicClientId == Guid.Empty) == (saved.ApplicationId == Guid.Empty) ||
@@ -52,53 +58,10 @@ internal sealed class EnvironmentStore(string directory)
         }
     }
 
-    // A temporary connection never touches this store. Replacing the target retires the old
-    // application's protected credential so a later connection cannot revive it accidentally.
-    internal void Replace(DesktopProfile? previous, DesktopProfile? next)
+    internal void Remove()
     {
         var slot = CredentialStore.EnvironmentSlot(directory);
-        var retire = previous == null || previous.ApplicationId == Guid.Empty || previous.StorageKey != next?.StorageKey;
-        if (next == null)
-        {
-            if (File.Exists(slot)) File.Delete(slot);
-            File.Delete(FilePath);
-            return;
-        }
-
-        var settings = new Settings(next.Origin.GetLeftPart(UriPartial.Authority), next.TenantId,
-            next.OrganizationId, next.PublicClientId, next.ApplicationId, next.DisplayName, next.AccessLevel);
-        Validate(settings);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(settings, Json);
-        Directory.CreateDirectory(directory);
-        var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var backup = temporary + ".previous";
-        try
-        {
-            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                output.Write(bytes);
-                output.Flush(flushToDisk: true);
-            }
-            if (!retire || !File.Exists(slot))
-            {
-                File.Move(temporary, FilePath, overwrite: true);
-                return;
-            }
-
-            // Preserve the previous credential if Windows refuses to replace the settings.
-            // Roll back the public settings if it instead refuses credential deletion.
-            var replacing = File.Exists(FilePath);
-            if (replacing) File.Replace(temporary, FilePath, backup);
-            else File.Move(temporary, FilePath);
-            try { File.Delete(slot); }
-            catch
-            {
-                if (replacing) File.Move(backup, FilePath, overwrite: true);
-                else File.Delete(FilePath);
-                throw;
-            }
-            if (replacing) File.Delete(backup);
-        }
-        finally { File.Delete(temporary); }
+        if (File.Exists(slot)) File.Delete(slot);
+        File.Delete(FilePath);
     }
 }

@@ -2,6 +2,8 @@
 
 [User guide](../../desktop/Connect.md) · [Build and test](../../desktop/README.md) · [Desktop CI](../../.github/workflows/desktop.yml)
 
+[009 · Saved environments](../009-saved-environments/spec.md) supersedes the single-slot storage, credential retention and switching requirements below.
+
 ## Outcome
 
 A Windows user can connect any of the three desktop hosts to a supported commercial Dataverse environment without changing files, knowing the organization ID in advance or installing the Studio web app. This supersedes the setup, persistence and distribution sections of [007](../007-live-desktop/spec.md). Existing read-only scopes, correlation, masked detail and investigation link rules remain in force.

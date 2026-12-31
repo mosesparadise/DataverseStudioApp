@@ -28,11 +28,62 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-landing .welcome-panel .text-btn { margin-top: 12px; white-space: normal; height: auto; padding-block: 8px }
 .d-change { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px }
 .d-environment-hint { color: var(--secondary); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere }
-.d-environment-storage .d-environment-hint { max-width: 58ch }
+.d-environment-storage .d-environment-hint { max-width: 100ch }
 .btn.d-connection-string, .d-environment-storage .btn { white-space: normal; min-height: 36px; height: auto; padding-block: 9px }
 .d-target { display: flex; align-items: center; gap: 12px; background: var(--surface-alt); border-radius: 8px; padding: 14px }
 .d-target svg { color: var(--accent) }
 .d-target small { display: block; margin-top: 3px; color: var(--secondary); font-size: 12px }
+.d-target > div, .d-environment-panel { min-width: 0; overflow-wrap: anywhere }
+.d-catalog { container: saved / inline-size; margin-top: 20px; min-width: 0; overflow-wrap: anywhere }
+.d-environment-panel .d-catalog { margin-top: 0 }
+.d-catalog-head, .d-catalog-head h2, .d-catalog-search, .d-catalog-actions, .d-catalog-actions strong {
+    display: flex; align-items: center; gap: 8px
+}
+.d-catalog-head { justify-content: space-between; margin-bottom: 8px }
+.d-catalog-head h2 { font-size: 15px; margin: 0 }
+.d-catalog-head h2 span, .d-catalog-tag {
+    font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft);
+    border-radius: 10px; padding: 2px 8px; white-space: nowrap; vertical-align: middle
+}
+.d-catalog-tag { margin-left: 8px }
+.d-catalog-search {
+    padding: 0 11px; border: 1px solid var(--border); border-radius: 7px; margin-bottom: 10px;
+    color: var(--secondary); background: var(--surface)
+}
+.d-catalog-search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px }
+.d-catalog-search input {
+    width: 100%; min-width: 0; height: 36px; padding: 0; background: transparent;
+    color: var(--strong); border: 0; box-shadow: none; font-size: 13px
+}
+.d-catalog .live-notice { margin-bottom: 10px }
+.d-catalog p.d-catalog-empty { margin: 0; font-size: 13px; line-height: 1.5; color: var(--secondary) }
+.d-catalog-list {
+    list-style: none; padding: 0; margin: 0; border: 1px solid var(--border); border-radius: 10px;
+    max-height: min(calc(45dvh / var(--scale)), 440px); overflow-y: auto; overscroll-behavior: contain
+}
+.d-catalog-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 14px }
+.d-catalog-list li + li { border-top: 1px solid var(--border) }
+.d-catalog-list li:hover { background: var(--surface-alt) }
+.d-catalog-list li[aria-current=true] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent) }
+.d-catalog-entry { font-size: 12px; color: var(--secondary); line-height: 1.55; min-width: 0 }
+.d-catalog-credential { margin-left: 8px }
+.d-catalog-entry strong { font-size: 14px; color: var(--strong) }
+.d-catalog-actions { flex-wrap: wrap; gap: 4px }
+.d-catalog-actions strong { color: var(--accent); font-size: 12px; gap: 5px; margin-right: 6px }
+.d-catalog-actions .btn { font-size: 12px; padding: 6px 11px; margin: 0; min-height: 32px; height: auto; width: auto }
+.d-catalog-actions .icon-btn { width: 30px; height: 32px }
+.d-catalog-actions .icon-btn:last-of-type:hover:not(:disabled) { background: var(--red-soft); color: var(--red) }
+.d-catalog-actions dialog { text-align: left }
+.modal.live-dialog:has(.d-catalog) { width: min(620px, 95vw) }
+.modal-body > .d-catalog + .d-connection-string { margin-top: 16px; width: 100% }
+.d-landing .welcome-panel:has(.d-catalog-list) > div { max-width: 555px }
+.d-landing .welcome-panel:has(.d-catalog-list) .d-options { margin-top: 15px }
+.d-landing .d-catalog .d-target small { margin-top: 3px }
+@container saved (max-width: 435px) {
+    .d-catalog-list li { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px }
+    .d-catalog-actions .btn { flex: 1 }
+    .d-catalog-actions strong { margin-right: auto }
+}
 .d-background { display: none }
 .d-topbar { padding: 0 25px; gap: 12px; height: auto; min-height: 63px }
 .d-tools, .d-tabs, .d-tabs button, .d-controls, .d-link, .d-status, .d-status span {

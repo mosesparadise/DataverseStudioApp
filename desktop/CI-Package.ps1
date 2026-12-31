@@ -99,7 +99,7 @@ function Get-StudioArchiveFiles([string] $Name, [string] $Folder) {
     foreach ($entry in Get-StudioEntries $Folder) {
         $relative = [IO.Path]::GetRelativePath($Folder, $entry.FullName).Replace('\','/')
         if ($relative -match '(^|/)(\.|node_modules|__tests__|tests?(/|$)|examples?(/|$)|samples?(/|$)|fixtures?(/|$)|prototype(/|$))' -or
-            $entry.Name -match '(\.tests?\.|\.spec\.|\.sample\.|\.fixture\.|^appsettings|^(microsoft|display|environment|connections?)\.json$|^secrets\.|^credentials\.)') {
+            $entry.Name -match '(\.tests?\.|\.spec\.|\.sample\.|\.fixture\.|^appsettings|^(microsoft|display|environments?|connections?)\.json$|^environments?\.bin|^secrets\.|^credentials\.)') {
             throw "Forbidden package entry $Name/$relative."
         }
         if ($entry.PSIsContainer) { continue }

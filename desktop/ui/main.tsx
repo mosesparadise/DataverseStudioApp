@@ -4,7 +4,7 @@ import {Btn, Copy, Dialog, Empty, Facts, Heading, Notice, Tool} from '../../src/
 import {Icon, Logo, type SymbolName} from '../../src/Studio.Client/src/Icon'
 import type {Page, TraceApi} from '../../src/Studio.Client/src/contracts'
 import {Workspace} from '../../src/Studio.Client/src/Workspace'
-import {accessNote, ConnectionDialog, ConnectionStringAction, EnvironmentHint, Landing, level, RemoveEnvironment} from './Access'
+import {accessNote, ConnectionDialog, ConnectionStringAction, EnvironmentHint, Landing, level, RemoveEnvironment, SavedEnvironments} from './Access'
 import {LoadedRows} from './LoadedRows'
 import {invoke, listen, type Commit, type DesktopState, type DesktopWorkspace} from './host'
 import {smoke} from './smoke'
@@ -47,10 +47,10 @@ function Studio({initial}: {initial: DesktopState}) {
     const [pagesByTab, setPages] = useState<Record<string, Page>>({})
     const [mobile, menu] = useState(false)
     const [busy, wait] = useState(false)
-    const [issue, warn] = useState('')
+    const [issue, warn] = useState(initial.sessionWarning || '')
     const [dark, setDark] = useState(() => localStorage.getItem('desktop.theme') === 'dark')
     const [zoom, resize] = useState(100)
-    const [overlay, show] = useState<'connect' | 'share' | 'open'>()
+    const [overlay, show] = useState<'connect' | 'share' | 'open' | 'switch'>()
     const [link, type] = useState('')
     const seq = useRef(0)
     const active = state.workspaces.find(w => w.scope === state.active)
@@ -70,6 +70,7 @@ function Studio({initial}: {initial: DesktopState}) {
             const next = validate(await invoke<DesktopState>(action, body))
             if (request !== seq.current) throw new Error('The active workspace changed. Try again.')
             update(next)
+            if (next.sessionWarning) warn(next.sessionWarning)
             const scopes = new Set(next.workspaces.map(w => w.scope))
             const scope = next.active
             visit(old => new Set(scope ? [...old, scope].filter(key => scopes.has(key)) : []))
@@ -84,10 +85,11 @@ function Studio({initial}: {initial: DesktopState}) {
                     targets[scope] = {trace: next.reopenTraceId, revision: request}
                 return targets
             })
-            close()
-            menu(false)
-            if (action !== 'session' || !scope) window.scrollTo(0, 0)
-            if (action === 'session' && !scope) warn('Your session ended. Reconnect to read traces again.')
+            if (action !== 'session') {
+                close()
+                menu(false)
+                window.scrollTo(0, 0)
+            }
             return next
         } finally {
             if (request === seq.current) wait(false)
@@ -99,6 +101,15 @@ function Studio({initial}: {initial: DesktopState}) {
         menu(false)
         void commit('resolve', {link: value.trim()}).catch(failed)
     }, [close, commit, failed])
+    const catalog = !state.automation && !state.configLocked && !!state.environments
+    const selectedItem = state.environments?.find(item => item.id === state.selectedEnvironmentId)
+    function switchEnvironment() {
+        if (busy) return
+        if (!catalog) return go('Environments')
+        menu(false)
+        show('switch')
+        void commit('session', {}).catch(failed)
+    }
     function select(w: DesktopWorkspace) {
         if (w.scope === state.active) go('Trace Explorer')
         else void commit('select', {scope: w.scope}).catch(failed)
@@ -124,7 +135,13 @@ function Studio({initial}: {initial: DesktopState}) {
         document.title = 'Dataverse Studio · ' + initial.candidate
         const stop = listen(event => {
             if (event.event === 'link') openLink(event.link)
-            if (event.event === 'refresh') void commit('session', {}).catch(failed)
+            if (event.event === 'refresh') void commit('session', {}).then(next => {
+                if (next.active) return
+                close()
+                menu(false)
+                window.scrollTo(0, 0)
+                warn('Your session ended. Reconnect to read traces again.')
+            }).catch(failed)
         })
         const frame = requestAnimationFrame(() => {
             void invoke('ready').then(() => {
@@ -132,7 +149,7 @@ function Studio({initial}: {initial: DesktopState}) {
             }).catch(failed)
         })
         return () => {stop(); cancelAnimationFrame(frame)}
-    }, [initial, openLink, commit, failed])
+    }, [initial, openLink, commit, failed, close])
     useEffect(() => {
         function keys(e: KeyboardEvent) {
             if (e.ctrlKey && ['=', '+', '-', '0'].includes(e.key)) {
@@ -159,7 +176,10 @@ function Studio({initial}: {initial: DesktopState}) {
         const chosen = page === p
         return <button key={p} className={'nav-item' + (chosen ? ' active' : '')}
             title={p} aria-label={p} aria-current={chosen ? 'page' : undefined}
-            onClick={() => go(p)}><Icon name={icon} size={18}/><span>{p}</span></button>
+            onClick={() => {
+                go(p)
+                if (p === 'Environments' && catalog && !busy) void commit('session', {}).catch(failed)
+            }}><Icon name={icon} size={18}/><span>{p}</span></button>
     }
     const account = () => {menu(false); show('connect')}
     const signout = () => void commit('signout', {}).catch(failed)
@@ -170,7 +190,8 @@ function Studio({initial}: {initial: DesktopState}) {
             theme={dark} toggle={toggle} account={account}/> : <>
             <aside className={'sidebar' + (mobile ? ' open' : '')} aria-label="Main navigation">
                 <Logo/>
-                <button className="workspace-switch" onClick={() => go('Environments')} title={active.url}>
+                <button className="workspace-switch" onClick={switchEnvironment} disabled={busy}
+                    title={catalog ? 'Switch environment' : active.url} aria-haspopup={catalog ? 'dialog' : undefined}>
                     <span className="workspace-avatar">{active.name.slice(0, 1)}</span>
                     <span>{active.name}<small>{level(active)}</small></span><Icon name="down" size={14}/>
                 </button>
@@ -197,9 +218,11 @@ function Studio({initial}: {initial: DesktopState}) {
                     <Tool icon="menu" label="Toggle navigation" onClick={() => menu(!mobile)}/>
                     <div className="d-tabs" role="group" aria-label="Open workspaces">
                         {state.workspaces.map(w => <button key={w.id} aria-pressed={w.scope === state.active} disabled={busy}
-                            title={w.url + ' · ' + w.account} onClick={() => select(w)}>
+                            title={catalog ? 'Switch environment · ' + w.url : w.url + ' · ' + w.account}
+                            aria-label={catalog ? 'Switch environment' : undefined} aria-haspopup={catalog ? 'dialog' : undefined}
+                            onClick={() => catalog ? switchEnvironment() : select(w)}>
                             <Icon name="database" size={15}/>
-                            <span>{w.name}<small>{w.account}</small></span>
+                            <span>{w.name}<small>{w.account}</small></span>{catalog && <Icon name="down" size={14}/>}
                         </button>)}
                     </div>
                     <div className="d-tools">
@@ -236,7 +259,11 @@ function Studio({initial}: {initial: DesktopState}) {
                                 ['Tenant ID', w.tenantId], ['Organization ID', w.organizationId], ['Access', level(w)]]}/>
                             <Notice>{accessNote(w)}</Notice>
                             <Btn icon="activity" disabled={busy} onClick={() => select(w)}>Open workspace</Btn>
-                        </section>)}</div>
+                        </section>)}
+                            {catalog && <div className="surface live-box d-environment-panel">
+                                <SavedEnvironments state={state} active={active} commit={commit} busy={busy}/>
+                            </div>}
+                        </div>
                         <div className="d-controls d-environment-storage">
                             <EnvironmentHint state={state}/>
                             <RemoveEnvironment state={state} active={active} commit={commit} busy={busy}/>
@@ -259,11 +286,12 @@ function Studio({initial}: {initial: DesktopState}) {
                             <section className="surface live-box">
                                 <h2>Connection</h2>
                                 <Facts items={[['Environment', active.name], ['Account', active.account],
-                                    ['Access', level(active)], ['Application credential', state.remembered ? 'Saved on this device' : 'Not saved']]}/>
+                                    ['Access', level(active)], ['Saved sign-in', selectedItem?.remembered || state.remembered ?
+                                        'Saved on this device' : 'Not saved']]}/>
                                 <Notice>{accessNote(active)}</Notice>
                                 <div className="d-controls"><Btn icon="shield" disabled={busy} onClick={account}>Connect an identity</Btn>
                                     <Btn disabled={busy} onClick={signout}>Sign out</Btn></div>
-                                <p>Signing out closes all workspaces. Saved application credentials stay on this device until you forget them.</p>
+                                <p>Signing out closes the workspace and clears its Microsoft sign-in. Saved application credentials stay on this device until you forget them.</p>
                             </section>
                         </div>
                     </>}
@@ -273,6 +301,12 @@ function Studio({initial}: {initial: DesktopState}) {
                 </footer>
             </div>
         </>}
+        {overlay === 'switch' && catalog && active && <Dialog title="Switch environment" close={() => {if (!busy) close()}}>
+            <p>Switching closes the current investigation after Studio verifies access to the next environment.</p>
+            {issue && <Notice danger>{issue}</Notice>}
+            <SavedEnvironments state={state} active={active} commit={commit} busy={busy}/>
+            <ConnectionStringAction state={state} active={active} commit={commit} busy={busy} failed={failed}/>
+        </Dialog>}
         {overlay === 'connect' && <ConnectionDialog state={state} active={active} commit={commit} busy={busy} close={close}/>}
         {(overlay === 'share' || overlay === 'open') && <Dialog title={overlay === 'share' ?
             'Share selected execution' : 'Open investigation link'} close={close}

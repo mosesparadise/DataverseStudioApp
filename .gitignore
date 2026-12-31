@@ -381,6 +381,7 @@ src/Studio.Client/dist/
 desktop/**/microsoft.json
 desktop/**/display.json
 desktop/**/environment.json
+desktop/**/environments.bin*
 desktop/**/identity/*.bin
 desktop/**/OAuth-test.txt
 *.p12

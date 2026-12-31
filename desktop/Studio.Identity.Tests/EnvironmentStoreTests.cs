@@ -32,7 +32,7 @@ public sealed class EnvironmentStoreTests : IDisposable
             null, null, "Development", "Detail", true);
         var resolved = await DesktopIdentity.ResolveAsync(input, default);
         Assert.Equal(target, resolved);
-        var store = new EnvironmentStore(directory);
+        var store = new EnvironmentCatalog(directory);
         using (var identity = new DesktopIdentity(directory))
         {
             var verified = Verified(resolved);
@@ -44,12 +44,13 @@ public sealed class EnvironmentStoreTests : IDisposable
             Assert.True(identity.SavedEnvironment);
             Assert.False(identity.Remembered);
         }
-        Assert.Equal(target, store.Load());
-        var json = File.ReadAllText(store.FilePath);
-        Assert.DoesNotContain("marker", json);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal(7, doc.RootElement.EnumerateObject().Count());
-        Assert.Single(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
+        var row = Assert.Single(store.List());
+        Assert.Equal(target, row.Profile);
+        Assert.Null(row.SignIn);
+        var disk = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(store.FilePath));
+        Assert.DoesNotContain("marker", disk);
+        Assert.DoesNotContain(target.Origin.Host, disk);
+        Assert.False(File.Exists(new EnvironmentStore(directory).FilePath));
         using var again = new DesktopIdentity(directory);
         Assert.True(again.CanUseApplication);
         Assert.False(again.CanSignIn);
@@ -78,13 +79,15 @@ public sealed class EnvironmentStoreTests : IDisposable
         Assert.False(identity.CanSignIn);
         Assert.False(identity.TemporaryEnvironment);
         Assert.Equal(hasSaved, identity.CanUseApplication);
-        Assert.Equal(hasSaved ? target : null, new EnvironmentStore(directory).Load());
+        Assert.Equal(hasSaved ? target : null, new EnvironmentCatalog(directory).List().SingleOrDefault()?.Profile);
         Assert.Equal(hasSaved ? "Detail" : "Metadata", identity.AccessLevel);
     }
 
     private CredentialStore Remember()
     {
-        new EnvironmentStore(directory).Replace(null, target);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(new EnvironmentStore(directory).FilePath,
+            JsonSerializer.Serialize(EnvironmentStore.Settings.From(target)));
         var store = new CredentialStore(directory, target.StorageKey, selfService: true);
         using var credential = DesktopCredential.Secret("unit-test-marker");
         store.Save(credential, Guid.NewGuid());
@@ -92,7 +95,7 @@ public sealed class EnvironmentStoreTests : IDisposable
     }
 
     [Fact]
-    public void ReplacingAnApplicationRetiresOnlyItsSelfServiceCredential()
+    public void AddingAnApplicationPreservesTheMigratedCredentialAndManagedSlot()
     {
         var credential = Remember();
         var managed = new CredentialStore(directory, target.StorageKey);
@@ -106,21 +109,29 @@ public sealed class EnvironmentStoreTests : IDisposable
         Assert.False(credential.Exists);
         Assert.False(identity.Remembered);
         Assert.True(managed.Exists);
+        var entries = new EnvironmentCatalog(directory).List();
+        Assert.Equal(2, entries.Count);
+        var original = entries.Single(e => e.Profile.ApplicationId == target.ApplicationId);
+        Assert.Equal("Metadata", original.Profile.AccessLevel);
+        using var restored = SavedSignIn.Application(original);
+        Assert.Equal(synthetic.Value, restored.Value);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void LockedFilesPreserveThePreviousEnvironmentAndProtectedEntry(bool lockCredential)
+    [Fact]
+    public void LockedCatalogPreservesThePreviousEnvironmentAndProtectedEntry()
     {
-        var credential = Remember();
-        var store = new EnvironmentStore(directory);
+        Remember();
+        var store = new EnvironmentCatalog(directory);
         using var identity = new DesktopIdentity(directory);
-        using (File.OpenRead(lockCredential ? credential.FilePath : store.FilePath))
-            Assert.ThrowsAny<IOException>(() => identity.Accept(Verified(target with { OrganizationId = Guid.NewGuid() })));
-        Assert.Equal(target, store.Load());
+        using (File.OpenRead(store.FilePath))
+        {
+            var error = Record.Exception(() => identity.Accept(Verified(target with { OrganizationId = Guid.NewGuid() })));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+        }
+        var previous = Assert.Single(store.List());
+        Assert.Equal(target, previous.Profile);
         Assert.True(identity.Remembered);
-        using var saved = credential.Read();
+        using var saved = SavedSignIn.Application(previous);
         Assert.NotNull(saved.ExpectedUser);
     }
 
@@ -160,5 +171,180 @@ public sealed class EnvironmentStoreTests : IDisposable
 #else
         Assert.False(local.LiveConfigured);
 #endif
+    }
+
+    [Fact]
+    public void AllHostsCanSwitchAndForgetIndependentlyWithoutSharingTheirActiveSession()
+    {
+        var shared = Path.Combine(directory, "shared");
+        var store = new EnvironmentCatalog(shared);
+        DesktopIdentity Host(string host) => new(Path.Combine(directory, host), false, shared);
+        using var wpf = Host("WPF");
+        using var avalonia = Host("Avalonia");
+        using var electron = Host("Electron");
+        var app = Verified(target);
+        using var secret = DesktopCredential.Secret("application-marker");
+        wpf.Accept(app with { ProtectedSignIn = SavedSignIn.Protect(target, app.Target.UserId, secret.Value, secret.Kind) });
+        var first = Assert.Single(wpf.Environments);
+        Assert.True(first.Remembered);
+        Assert.True(first.Application);
+        Assert.Equal(first, Assert.Single(electron.Environments));
+
+        var guest = target with
+        {
+            TenantId = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), Origin = new("https://region.crm4.dynamics.com"),
+            ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid(), AccessLevel = "Classify"
+        };
+        var user = Verified(guest);
+        var cache = "test-msal-cache"u8.ToArray();
+        avalonia.Accept(user with { ProtectedSignIn = SavedSignIn.Protect(guest, user.Target.UserId, cache), Browser = true });
+        var second = avalonia.Environments.Single(e => !e.Application);
+        Assert.True(second.Browser);
+        Assert.True(second.Remembered);
+        Assert.Equal(first.Id, wpf.SelectedEnvironmentId);
+        Assert.Equal(second.Id, avalonia.SelectedEnvironmentId);
+        Assert.Equal(2, electron.Environments.Count);
+        Assert.Equal("Detail", wpf.AccessLevel);
+        Assert.Equal("Classify", avalonia.AccessLevel);
+        Assert.NotEqual(first.Id, second.Id);
+        var sharedTarget = store.Get(second.Id);
+        Assert.Equal(cache, SavedSignIn.Cache(sharedTarget, out var expected));
+        Assert.Equal(user.Target.UserId, expected);
+        electron.Accept(user with { SavedId = second.Id, Revision = sharedTarget.Revision, Browser = true });
+        Assert.Equal(second.Id, electron.SelectedEnvironmentId);
+        Assert.Equal("Classify", electron.AccessLevel);
+        var before = store.Get(first.Id);
+        using var restored = SavedSignIn.Application(before);
+        Assert.Equal(app.Target.UserId, restored.ExpectedUser);
+        Assert.Equal(secret.Value, restored.Value);
+        electron.Accept(app with { SavedId = first.Id, Revision = before.Revision });
+        Assert.Equal(first.Id, electron.SelectedEnvironmentId);
+        Assert.True(electron.Remembered);
+        electron.Forget(second.Id);
+        Assert.Null(store.Get(second.Id).SignIn);
+        Assert.True(electron.Remembered);
+        electron.RemoveEnvironment(second.Id);
+        Assert.Equal(first, Assert.Single(electron.Environments));
+        Assert.Equal(first.Id, electron.SelectedEnvironmentId);
+        Assert.Equal(first.Id, wpf.SelectedEnvironmentId);
+        electron.SignOut();
+        Assert.True(electron.Remembered);
+        using var reopened = Host("Electron");
+        Assert.Equal(first, Assert.Single(reopened.Environments));
+        reopened.RemoveEnvironment(first.Id);
+        Assert.Empty(reopened.Environments);
+        Assert.False(reopened.LiveConfigured);
+    }
+
+    [Fact]
+    public void SignOutClearsOnlyTheSelectedMicrosoftCacheAndExpiryPreservesIt()
+    {
+        using var identity = new DesktopIdentity(directory);
+        var first = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var second = first with { PublicClientId = Guid.NewGuid() };
+        foreach (var profile in new[] { first, second })
+        {
+            var access = Verified(profile);
+            identity.Accept(access with { ProtectedSignIn = SavedSignIn.Protect(profile, access.Target.UserId, [1, 2, 3]) });
+        }
+        identity.EndSession();
+        Assert.All(identity.Environments, e => Assert.True(e.Remembered));
+        identity.Accept(Verified(second));
+        identity.SignOut();
+        Assert.False(identity.Environments.Single(e => e.ClientId == second.PublicClientId).Remembered);
+        Assert.True(identity.Environments.Single(e => e.ClientId == first.PublicClientId).Remembered);
+    }
+
+    [Fact]
+    public void CredentialCannotCrossTenantOrganizationOriginOrApplication()
+    {
+        var id = Guid.NewGuid();
+        var saved = SavedSignIn.Protect(target, id, [1, 2, 3], CredentialKind.Secret);
+        var row = new SavedTarget(Guid.NewGuid(), Guid.NewGuid(), target, false, saved);
+        foreach (var wrong in new[] { target with { TenantId = Guid.NewGuid() },
+            target with { OrganizationId = Guid.NewGuid() }, target with { ApplicationId = Guid.NewGuid() },
+            target with { Origin = new("https://other.crm.dynamics.com") } })
+            Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() =>
+                SavedSignIn.Application(row with { Profile = wrong }));
+        var microsoft = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var cache = row with { Profile = microsoft, SignIn = SavedSignIn.Protect(microsoft, id, [1, 2, 3]) };
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => SavedSignIn.Cache(
+            cache with { Profile = microsoft with { PublicClientId = Guid.NewGuid() } }, out _));
+        Assert.Throws<InvalidDataException>(() => SavedSignIn.Application(cache));
+        Assert.Throws<InvalidDataException>(() => SavedSignIn.Cache(row, out _));
+    }
+
+    [Fact]
+    public void LateCompletionCannotRestoreAForgottenOrRemovedSignIn()
+    {
+        var store = new EnvironmentCatalog(directory);
+        var entry = store.Save(target, false, SavedSignIn.Protect(target, Guid.NewGuid(), [1], CredentialKind.Secret));
+        using var identity = new DesktopIdentity(directory);
+        var previous = target with { ApplicationId = Guid.NewGuid() };
+        identity.Accept(Verified(previous));
+        var late = Verified(target) with { SavedId = entry.Id, Revision = entry.Revision, ProtectedSignIn = entry.SignIn };
+        store.Remove(entry.Id, true);
+        Assert.Throws<InvalidOperationException>(() => identity.Accept(late));
+        Assert.Null(store.Get(entry.Id).SignIn);
+        store.Remove(entry.Id, false);
+        Assert.Throws<InvalidOperationException>(() => identity.Accept(late));
+        var only = Assert.Single(identity.Environments);
+        Assert.Equal(previous.ApplicationId, only.ClientId);
+        Assert.Equal(only.Id, identity.SelectedEnvironmentId);
+    }
+
+    [Fact]
+    public void ConcurrentHostChangesAreMergedAndCorruptFilesAreNeverOverwritten()
+    {
+        var store = new EnvironmentCatalog(directory);
+        Parallel.For(0, 8, _ =>
+            new EnvironmentCatalog(directory).Save(target with { ApplicationId = Guid.NewGuid() }, false, null));
+        Assert.Equal(8, store.List().Count);
+        var corrupt = "unreadable"u8.ToArray();
+        File.WriteAllBytes(store.FilePath, corrupt);
+        using var identity = new DesktopIdentity(directory);
+        Assert.Empty(identity.Environments);
+        Assert.Throws<InvalidDataException>(() => identity.Accept(Verified(target)));
+        identity.Accept(Verified(target, false));
+        Assert.True(identity.TemporaryEnvironment);
+        Assert.Equal(corrupt, File.ReadAllBytes(store.FilePath));
+    }
+
+    [Fact]
+    public void FirstLaunchUpgradesReleaseHostsTogetherWithoutRevivingDeletedEntries()
+    {
+        var shared = Path.Combine(directory, "shared");
+        var personal = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        string Local(string name) => Path.Combine(directory, name, "interactive");
+        void CreateSlot(string name, DesktopProfile profile)
+        {
+            Directory.CreateDirectory(Local(name));
+            File.WriteAllText(new EnvironmentStore(Local(name)).FilePath,
+                JsonSerializer.Serialize(EnvironmentStore.Settings.From(profile)));
+        }
+        CreateSlot("WPF", target);
+        CreateSlot("Avalonia", personal);
+        CreateSlot("Electron", target);
+        using (var app = new DesktopIdentity(Local("WPF"), false, shared))
+        {
+            Assert.Equal(2, app.Environments.Count);
+            app.RemoveEnvironment(app.Environments.Single(e => e.Application).Id);
+        }
+        foreach (var host in new[] { "WPF", "Avalonia", "Electron" })
+            Assert.False(File.Exists(new EnvironmentStore(Local(host)).FilePath));
+        CreateSlot("Electron", target);
+        using var electron = new DesktopIdentity(Local("Electron"), false, shared);
+        Assert.Equal(personal.PublicClientId, Assert.Single(electron.Environments).ClientId);
+    }
+
+    [Fact]
+    public void ProtectedSignInAndSavedTargetAreExcludedFromLiveAccessSerialization()
+    {
+        var access = Verified(target) with { SavedId = Guid.NewGuid(), Revision = Guid.NewGuid(),
+            ProtectedSignIn = "cache-marker"u8.ToArray() };
+        var json = JsonSerializer.Serialize(access);
+        Assert.DoesNotContain(nameof(LiveAccess.ProtectedSignIn), json);
+        Assert.DoesNotContain(nameof(LiveAccess.NextProfile), json);
+        Assert.DoesNotContain(Convert.ToBase64String(access.ProtectedSignIn), json);
     }
 }

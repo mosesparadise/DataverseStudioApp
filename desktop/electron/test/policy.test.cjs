@@ -108,6 +108,30 @@ test('trace requests remain bounded and scoped', () => {
     assert.equal(requestJSON({id: -1, action: 'session', body: {}}), undefined)
 })
 
+test('saved environment requests carry an opaque ID and optional current scope only', () => {
+    const environmentId = '90fa32cc-f4aa-43e4-b3a0-69e6a0aed51b'
+    const saved = {method: 'saved', live: true, remember: false}
+    for (const action of ['connect', 'removeEnvironment', 'forget']) {
+        const fields = action === 'connect' ? saved : action === 'forget' ? {live: true} : {}
+        const request = {...fields, environmentId}
+        assert.deepEqual(JSON.parse(send(action, request)).body, request)
+        assert.deepEqual(JSON.parse(send(action, {...request, scope})).body, {...request, scope})
+        for (const extra of [{scope: null}, {scope: false}, {environmentId: null}, {environmentId: 'invalid'},
+            {environmentId: '00000000-0000-0000-0000-000000000000'}, {scope: '00000000-0000-0000-0000-000000000000'},
+            {clientSecret: 'private'}, {clientId: scope}, {url: 'https://untrusted.invalid'}, {accessLevel: 'Detail'}])
+            assert.equal(send(action, {...request, ...extra}), undefined)
+        assert.equal(send(action, request, true), undefined)
+    }
+    for (const method of ['secret', 'pfx', 'installed', 'microsoft', 'browser'])
+        assert.ok(send('connect', {...saved, environmentId, method, remember: true}))
+    assert.equal(send('connect', saved), undefined)
+    for (const extra of [{remember: true}, {method: 'connectionString'}, {method: 'reconnect'}, {live: false}])
+        assert.equal(send('connect', {...saved, environmentId, ...extra}), undefined)
+    assert.equal(send('forget', {environmentId, live: false}), undefined)
+    assert.equal(send('removeEnvironment', {environmentId, live: true}), undefined)
+    assert.equal(send('detail', {scope, traceId, snapshotId: scope, field: 'messageblock', environmentId}), undefined)
+})
+
 test('smoke accepts only startup checks and cannot request sign-in or a trace', () => {
     assert.ok(send('session', {}, true))
     assert.ok(send('ready', {}, true))
