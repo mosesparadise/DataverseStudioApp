@@ -62,7 +62,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
     private CredentialStore? saved;
     private readonly object gate = new();
     private CancellationTokenSource? active;
-    private bool connected;
+    private Guid? connectedCaller;
     private bool disposed;
 
     public DesktopIdentity(string dataDirectory) : this(dataDirectory, false) { }
@@ -131,7 +131,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
                 {
                     var items = catalog.List();
                     StorageWarning = null;
-                    if (!connected && !TemporaryEnvironment && (selected != null || items.Count > 0))
+                    if (connectedCaller == null && !TemporaryEnvironment && (selected != null || items.Count > 0))
                         Select(items.Find(e => e.Id == selected?.Id) ?? items.FirstOrDefault());
                     return items.Select(t => t.Summary).ToArray();
                 }
@@ -187,7 +187,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
                 persisted = selected.Profile;
             }
             SetProfile(target, !verified.SaveEnvironment);
-            connected = true;
+            connectedCaller = verified.Target.UserId;
         }
     }
 
@@ -217,7 +217,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
             if (!TemporaryEnvironment)
             {
                 active?.Cancel();
-                connected = false;
+                connectedCaller = null;
             }
             Select(next);
         }
@@ -227,19 +227,16 @@ public sealed class DesktopIdentity : IDesktopIdentity
     {
         lock (gate)
         {
-            // Signing out affects this Microsoft entry only. An unrelated app may
-            // already have replaced that entry with a newer sign-in.
-            if (connected && !TemporaryEnvironment && selected is { SignIn: not null } item && CanSignIn)
+            try
             {
-                try { selected = catalog.Remove(item.Id, true, item.Revision); }
-                catch (InvalidOperationException) { /* A concurrent update invalidated this snapshot. */ }
-                catch (Exception e) when (StorageError(e))
-                {
-                    EndSession();
-                    throw new InvalidOperationException("Windows could not forget this sign-in. Try again or remove the saved environment.");
-                }
+                if (connectedCaller is Guid caller && !TemporaryEnvironment && selected != null && CanSignIn)
+                    Select(catalog.SignOutMicrosoft(selected, caller));
             }
-            EndSession();
+            catch (Exception e) when (StorageError(e))
+            {
+                throw new InvalidOperationException("Windows could not forget this sign-in. Try again or remove the saved environment.");
+            }
+            finally { EndSession(); }
         }
     }
 
@@ -248,7 +245,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
         lock (gate)
         {
             Stop(null);
-            connected = false;
+            connectedCaller = null;
             SetProfile(persisted);
         }
     }
@@ -303,6 +300,12 @@ public sealed class DesktopIdentity : IDesktopIdentity
                 quick && (id == null || remember))
                 throw new InvalidOperationException("This connection method is not available.");
             IdentityPrompt.RequireOwner(owner);
+            IReadOnlyList<SavedTarget>? setupSnapshot = null;
+            if (setup)
+            {
+                try { setupSnapshot = catalog.CaptureForSetup(); }
+                catch (Exception e) when (StorageError(e)) { /* Still allow temporary connections. */ }
+            }
             var discovering = setupMethod is "discover" or "discoverBrowser";
             var suggestedClient = discovering || setupMethod is "microsoft" or "browser" ? catalog.SuggestPublicClient() : null;
             using var discovery = discovering
@@ -331,6 +334,8 @@ public sealed class DesktopIdentity : IDesktopIdentity
                 throw new InvalidOperationException("This sign-in method is not configured.");
             var retain = discovery?.RememberSignIn ?? input?.RememberSignIn ?? remember;
             var saveEnvironment = discovery?.RememberEnvironment ?? input?.RememberEnvironment ?? entry != null;
+            if (setup && saveEnvironment && setupSnapshot == null)
+                throw new InvalidOperationException("Studio could not read saved environments. Refresh the list or connect for this session only.");
             var credentials = setup || entry != null ? null : saved;
             if (retain && !saveEnvironment && (personal || credentials == null) ||
                 selectedMethod == "reconnect" && entry?.SignIn == null && credentials?.Exists != true)
@@ -377,6 +382,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
                     expectedUser, token, discoverOrganization: input != null && input.OrganizationId == null);
                 token.ThrowIfCancellationRequested();
                 target = target with { OrganizationId = verified.Environment.OrganizationId };
+                var expectedEntry = entry ?? setupSnapshot?.FirstOrDefault(item => item.Matches(target));
                 byte[]? protectedData = null;
                 if (retain && credentials != null && credential != null) Save(credentials, credential, verified.UserId, token);
                 else if (retain)
@@ -390,7 +396,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
                 {
                     NextProfile = setup || entry != null ? target : null,
                     SaveEnvironment = saveEnvironment,
-                    SavedId = entry?.Id, Revision = entry?.Revision, ProtectedSignIn = protectedData,
+                    SavedId = expectedEntry?.Id, Revision = expectedEntry?.Revision, ProtectedSignIn = protectedData,
                     Browser = selectedMethod == "browser"
                 };
             }

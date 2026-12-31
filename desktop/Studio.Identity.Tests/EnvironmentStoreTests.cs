@@ -54,16 +54,16 @@ public sealed class EnvironmentStoreTests : IDisposable
         var catalog = new EnvironmentCatalog(directory);
         var microsoft = target with { PublicClientId = Guid.NewGuid(), ApplicationId = Guid.Empty };
         var original = catalog.Save(microsoft, false, [1, 2]);
-        var updated = catalog.Save(microsoft with { AccessLevel = "Metadata" }, true, null);
+        var updated = catalog.Save(microsoft with { AccessLevel = "Metadata" }, true, null, original.Id, original.Revision);
         Assert.Equal(original.Id, updated.Id);
         Assert.False(updated.Browser);
         Assert.Equal(original.SignIn, updated.SignIn);
         Assert.Equal("Metadata", catalog.Get(updated.Id).Profile.AccessLevel);
-        var replaced = catalog.Save(microsoft, true, [3, 4]);
+        var replaced = catalog.Save(microsoft, true, [3, 4], updated.Id, updated.Revision);
         Assert.Equal(original.Id, replaced.Id);
         Assert.True(replaced.Browser);
         Assert.Equal(new byte[] { 3, 4 }, replaced.SignIn);
-        Assert.True(catalog.Save(microsoft, false, null).Browser);
+        Assert.True(catalog.Save(microsoft, false, null, replaced.Id, replaced.Revision).Browser);
     }
 
     [Fact]
@@ -185,7 +185,9 @@ public sealed class EnvironmentStoreTests : IDisposable
         managed.Save(synthetic, Guid.NewGuid());
         using var identity = new DesktopIdentity(directory);
         Assert.True(identity.Remembered);
-        identity.Accept(Verified(target with { AccessLevel = "Metadata" }));
+        var imported = Assert.Single(new EnvironmentCatalog(directory).List());
+        identity.Accept(Verified(target with { AccessLevel = "Metadata" }) with
+            { SavedId = imported.Id, Revision = imported.Revision });
         Assert.True(identity.Remembered);
         identity.Accept(Verified(target with { ApplicationId = Guid.NewGuid() }));
         Assert.False(credential.Exists);
@@ -324,17 +326,149 @@ public sealed class EnvironmentStoreTests : IDisposable
         using var identity = new DesktopIdentity(directory);
         var first = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
         var second = first with { PublicClientId = Guid.NewGuid() };
-        foreach (var profile in new[] { first, second })
-        {
-            var access = Verified(profile);
-            identity.Accept(access with { ProtectedSignIn = SavedSignIn.Protect(profile, access.Target.UserId, [1, 2, 3]) });
-        }
+        identity.Accept(Microsoft(first, Guid.NewGuid()));
+        var user = Guid.NewGuid();
+        identity.Accept(Microsoft(second, user));
         identity.EndSession();
         Assert.All(identity.Environments, e => Assert.True(e.Remembered));
-        identity.Accept(Verified(second));
+        var entry = new EnvironmentCatalog(directory).List().Single(e => e.Profile == second);
+        identity.Accept(Microsoft(second, user, entry, remember: false));
         identity.SignOut();
         Assert.False(identity.Environments.Single(e => e.ClientId == second.PublicClientId).Remembered);
         Assert.True(identity.Environments.Single(e => e.ClientId == first.PublicClientId).Remembered);
+    }
+
+    private static LiveAccess Microsoft(DesktopProfile profile, Guid user, SavedTarget? entry = null, bool remember = true)
+    {
+        var access = Verified(profile);
+        return access with
+        {
+            Target = access.Target with { UserId = user },
+            SavedId = entry?.Id, Revision = entry?.Revision,
+            ProtectedSignIn = remember ? SavedSignIn.Protect(profile, user, [1, 2, 3]) : null
+        };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SignOutChecksTheLatestSavedCallerAcrossHosts(bool sameCaller)
+    {
+        var profile = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var catalog = new EnvironmentCatalog(directory);
+        using var first = new DesktopIdentity(directory);
+        var user = Guid.NewGuid();
+        first.Accept(Microsoft(profile, user));
+        var initial = Assert.Single(catalog.List());
+        using var second = new DesktopIdentity(directory);
+        second.Accept(Microsoft(profile with { AccessLevel = "Metadata" },
+            sameCaller ? user : Guid.NewGuid(), initial));
+        var refreshed = catalog.Get(initial.Id);
+        Assert.NotEqual(initial.Revision, refreshed.Revision);
+        first.SignOut();
+        var current = Assert.Single(catalog.List());
+        Assert.Equal("Metadata", current.Profile.AccessLevel);
+        if (sameCaller) Assert.Null(current.SignIn);
+        else Assert.Equal(refreshed.SignIn, current.SignIn);
+        Assert.Equal("Metadata", second.AccessLevel);
+    }
+
+    [Fact]
+    public void SigningOutOfAnAlternateAccountPreservesTheOriginalSavedCaller()
+    {
+        var profile = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var catalog = new EnvironmentCatalog(directory);
+        using var identity = new DesktopIdentity(directory);
+        identity.Accept(Microsoft(profile, Guid.NewGuid()));
+        var initial = Assert.Single(catalog.List());
+        identity.Accept(Microsoft(profile, Guid.NewGuid(), initial, remember: false));
+        identity.SignOut();
+        Assert.Equal(initial.SignIn, Assert.Single(catalog.List()).SignIn);
+    }
+
+    [Fact]
+    public void UnreadableMicrosoftSignInFailsCleanupButEndsTheLocalSession()
+    {
+        var profile = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var catalog = new EnvironmentCatalog(directory);
+        using var identity = new DesktopIdentity(directory);
+        identity.Accept(Microsoft(profile with { AccessLevel = "Unmasked" }, Guid.NewGuid()));
+        var before = Assert.Single(catalog.List());
+        var damaged = catalog.Save(profile, false, [1], before.Id, before.Revision);
+        Assert.Throws<InvalidOperationException>(identity.SignOut);
+        Assert.Equal("Detail", identity.AccessLevel);
+        Assert.Equal(damaged.SignIn, Assert.Single(catalog.List()).SignIn);
+        identity.SignOut();
+    }
+
+    [Fact]
+    public void ASetupExpectingNoPreviousEntryCannotReplaceAConcurrentAddition()
+    {
+        var profile = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var catalog = new EnvironmentCatalog(directory);
+        using var first = new DesktopIdentity(directory);
+        using var second = new DesktopIdentity(directory);
+        var pending = Microsoft(profile, Guid.NewGuid());
+        second.Accept(Microsoft(profile with { AccessLevel = "Metadata" }, Guid.NewGuid()));
+        var existing = Assert.Single(catalog.List());
+        Assert.Throws<InvalidOperationException>(() => first.Accept(pending));
+        var current = Assert.Single(catalog.List());
+        Assert.Equal(existing.Revision, current.Revision);
+        Assert.Equal(existing.SignIn, current.SignIn);
+        Assert.Equal("Metadata", current.Profile.AccessLevel);
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("forget")]
+    [InlineData("replace")]
+    [InlineData("downgrade")]
+    [InlineData("recreate")]
+    public void PendingRediscoveryRejectsConflictingChangesToTheVerifiedTarget(string change)
+    {
+        var profile = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var catalog = new EnvironmentCatalog(directory);
+        using var first = new DesktopIdentity(directory);
+        using var second = new DesktopIdentity(directory);
+        first.Accept(Verified(target));
+        var active = first.SelectedEnvironmentId;
+        second.Accept(Microsoft(profile, Guid.NewGuid()));
+        var snapshot = catalog.CaptureForSetup();
+        Assert.All(snapshot, e => Assert.Null(e.SignIn));
+        var entry = snapshot.Single(e => e.Matches(profile));
+        switch (change)
+        {
+            case "remove": second.RemoveEnvironment(entry.Id); break;
+            case "forget": second.Forget(entry.Id); break;
+            case "replace": second.Accept(Microsoft(profile, Guid.NewGuid(), entry)); break;
+            case "downgrade":
+                second.Accept(Microsoft(profile with { AccessLevel = "Metadata" }, Guid.NewGuid(), entry, false));
+                break;
+            case "recreate":
+                second.RemoveEnvironment(entry.Id);
+                second.Accept(Microsoft(profile, Guid.NewGuid()));
+                break;
+        }
+        var latest = File.ReadAllBytes(catalog.FilePath);
+        var delayed = Microsoft(profile, Guid.NewGuid(), entry);
+        Assert.Throws<InvalidOperationException>(() => first.Accept(delayed));
+        Assert.Equal(latest, File.ReadAllBytes(catalog.FilePath));
+        Assert.Equal(active, first.SelectedEnvironmentId);
+        Assert.True(first.CanUseApplication);
+    }
+
+    [Fact]
+    public void SetupSnapshotPermitsUnrelatedCatalogChanges()
+    {
+        var profile = target with { ApplicationId = Guid.Empty, PublicClientId = Guid.NewGuid() };
+        var catalog = new EnvironmentCatalog(directory);
+        using var first = new DesktopIdentity(directory);
+        first.Accept(Microsoft(profile, Guid.NewGuid()));
+        var entry = Assert.Single(catalog.CaptureForSetup());
+        var unrelated = catalog.Save(profile with { TenantId = Guid.NewGuid() }, false, null);
+        first.Accept(Microsoft(profile with { DisplayName = "Renamed" }, Guid.NewGuid(), entry));
+        Assert.Equal("Renamed", catalog.Get(entry.Id).Profile.DisplayName);
+        Assert.Equal(unrelated.Revision, catalog.Get(unrelated.Id).Revision);
     }
 
     [Fact]

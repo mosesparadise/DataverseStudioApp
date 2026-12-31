@@ -79,8 +79,10 @@ Saving the same environment and client again updates its label and access. A dif
 - **Microsoft account** uses the protected Microsoft sign-in cache when you opt in. Microsoft can still ask you to verify your account, complete MFA or renew consent. To change accounts, use the gear beside the entry and sign in explicitly.
 - **Application** lets you remember a client secret, a reference to an installed certificate or a protected copy of a PFX private key. Reconnect asks for Windows confirmation before using it. Rotate expired credentials from the gear beside the entry. The application user must still have Dataverse access.
 - Windows protects saved sign-ins for your Windows account on this PC. Studio never saves the original connection string. An inline secret is saved separately only with your explicit opt-in. Existing saved sign-ins stay in place until replaced or cleared.
-- **Sign out** closes the current workspace and clears its saved Microsoft sign-in. Application credentials stay available for reconnecting. Closing the app preserves remembered sign-ins.
+- **Sign out** closes the current workspace and clears the matching Microsoft sign-in, even if another Studio app recently refreshed it. A saved sign-in for a different account and application credentials stay available. Closing the app preserves remembered sign-ins.
 - **Forget remembered credential** keeps the environment and clears its sign-in. **Remove saved environment** deletes both. Both commands apply across the three apps and close this app's workspace if it uses that entry. Other already open sessions remain active until disconnected, expired or denied by Dataverse. No tenant permissions or cloud credentials change.
+
+If another Studio app changes the same saved entry while you connect, refresh the environment list and try again. Studio keeps the newer changes. You can cancel a pending credential prompt and retry. Studio discards any late response.
 
 ## If sign-in fails
 

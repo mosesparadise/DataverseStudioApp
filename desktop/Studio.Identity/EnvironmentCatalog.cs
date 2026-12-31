@@ -126,6 +126,11 @@ internal sealed class EnvironmentCatalog(string directory)
 
     internal SavedTarget Get(Guid id) => List().Find(t => t.Id == id) ?? throw Changed();
 
+    // Setup can start before the user chooses an organization or client. Keep
+    // revisions for the eventual match without retaining any sign-in payloads.
+    internal IReadOnlyList<SavedTarget> CaptureForSetup() =>
+        List().Select(row => row with { SignIn = null }).ToArray();
+
     // Most recently verified first. A stale sign-in cannot recreate a target removed
     // by another app, restore forgotten credentials, or undo an access-level change.
     internal SavedTarget Save(DesktopProfile target, bool browser, byte[]? signIn,
@@ -137,7 +142,9 @@ internal sealed class EnvironmentCatalog(string directory)
         using var gate = Enter();
         var items = Read();
         var previous = items.Find(e => e.Matches(target));
-        if (id != null && (previous?.Id != id || previous.Revision != revision))
+        // A new entry must still be absent. Never turn an addition into an
+        // update, or recreate a previously observed entry after removal.
+        if (previous?.Id != id || previous?.Revision != revision)
             throw Changed();
         // Keep the cached sign-in paired with the MSAL mode that created it.
         // Using the other sign-in window once does not replace a saved account.
@@ -151,12 +158,27 @@ internal sealed class EnvironmentCatalog(string directory)
         return saved;
     }
 
-    internal SavedTarget? Remove(Guid id, bool forgetOnly, Guid? revision = null)
+    // Credential refresh changes a revision without changing the account.
+    // Check the latest protected caller under the same lock as the write.
+    internal SavedTarget? SignOutMicrosoft(SavedTarget selected, Guid caller)
+    {
+        using var gate = Enter();
+        var items = Read();
+        var index = items.FindIndex(t => t.Id == selected.Id && t.Matches(selected.Profile));
+        if (index < 0) return items.FirstOrDefault();
+        var current = items[index];
+        if (current.SignIn == null || SavedSignIn.MicrosoftCaller(current) != caller) return current;
+        items[index] = current with { SignIn = null, Revision = Guid.NewGuid() };
+        Write(items);
+        return items[index];
+    }
+
+    internal SavedTarget? Remove(Guid id, bool forgetOnly)
     {
         using var gate = Enter();
         var items = Read();
         var index = items.FindIndex(t => t.Id == id);
-        if (index < 0 || revision != null && items[index].Revision != revision) throw Changed();
+        if (index < 0) throw Changed();
         if (forgetOnly)
             items[index] = items[index] with { SignIn = null, Revision = Guid.NewGuid() };
         else items.RemoveAt(index);

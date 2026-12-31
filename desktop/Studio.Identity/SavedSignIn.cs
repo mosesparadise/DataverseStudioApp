@@ -30,7 +30,7 @@ internal static class SavedSignIn
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    private static (Guid User, byte Type, byte[] Data) Read(SavedTarget target)
+    private static (Guid User, byte Type, byte[] Data) Read(SavedTarget target, bool includeData = true)
     {
         var plain = ProtectedData.Unprotect(target.SignIn ?? throw new InvalidDataException(),
             Binding(target.Profile), DataProtectionScope.CurrentUser);
@@ -42,9 +42,15 @@ internal static class SavedSignIn
             if (user == Guid.Empty || (target.Profile.ApplicationId == Guid.Empty ? type != Microsoft :
                 !Enum.IsDefined((CredentialKind)type) || plain.Length > 17 + DesktopCredential.MaxBytes))
                 throw new InvalidDataException();
-            return (user, type, plain[17..]);
+            return (user, type, includeData ? plain[17..] : []);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    internal static Guid MicrosoftCaller(SavedTarget target)
+    {
+        if (target.Profile.PublicClientId == Guid.Empty) throw new InvalidDataException();
+        return Read(target, includeData: false).User;
     }
 
     internal static DesktopCredential Application(SavedTarget target)

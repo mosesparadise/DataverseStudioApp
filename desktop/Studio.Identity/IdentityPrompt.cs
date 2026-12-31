@@ -18,23 +18,28 @@ internal static class IdentityPrompt
             throw new InvalidOperationException("Open Studio in a desktop window to continue.");
     }
 
-    // Both hosts may call us on a worker. Keep all native dialogs on one owned STA.
+    // Each prompt has its own STA. Never share its message pump with another attempt.
     internal static Task<T> RunAsync<T>(nint owner, Func<IWin32Window, T> prompt, CancellationToken ct)
     {
         RequireOwner(owner);
+        return RunOnStaAsync(() => prompt(new Owner(owner)), ct);
+    }
+
+    internal static Task<T> RunOnStaAsync<T>(Func<T> prompt, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return Task.FromCanceled<T>(ct);
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
+                // A system picker can take time to close. Release the caller even if
+                // that picker is blocked, and dispose any result that lost the race.
+                using var registration = ct.Register(() => completion.TrySetCanceled(ct));
                 ct.ThrowIfCancellationRequested();
-                var result = prompt(new Owner(owner));
-                if (ct.IsCancellationRequested)
-                {
-                    if (result is IDisposable disposable) disposable.Dispose();
-                    completion.TrySetCanceled(ct);
-                }
-                else completion.TrySetResult(result);
+                var result = prompt();
+                if (ct.IsCancellationRequested) completion.TrySetCanceled(ct);
+                if (!completion.TrySetResult(result) && result is IDisposable disposable) disposable.Dispose();
             }
             catch (OperationCanceledException) { completion.TrySetCanceled(); }
             catch (Exception ex) { completion.TrySetException(ex); }
@@ -44,28 +49,86 @@ internal static class IdentityPrompt
         return completion.Task;
     }
 
+    internal static bool ShowModal(Form dialog, IWin32Window owner, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        void Cancel()
+        {
+            try { dialog.BeginInvoke(() => dialog.DialogResult = DialogResult.Cancel); }
+            catch (InvalidOperationException) { /* No handle yet, or the user already closed the dialog. */ }
+        }
+        dialog.Shown += (_, _) => { if (ct.IsCancellationRequested) Cancel(); };
+        using var registration = ct.Register(Cancel);
+        var result = dialog.ShowDialog(owner);
+        ct.ThrowIfCancellationRequested();
+        return result == DialogResult.OK;
+    }
+
+    private delegate bool WindowCallback(nint window, nint state);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumThreadWindows(uint thread, WindowCallback callback, nint state);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint window);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+
+    // OpenFileDialog and X509Certificate2UI expose no cancellation token. Their
+    // modal loops pump this STA's timer. Only dismiss a direct child of the
+    // verified owner on this attempt's private thread, never the active desktop window.
+    internal static IDisposable WatchPicker(IWin32Window owner, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var handle = owner.Handle;
+        RequireOwner(handle);
+        var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        timer.Tick += (_, _) =>
+        {
+            if (!ct.IsCancellationRequested) return;
+            const uint gwOwner = 4, wmClose = 0x0010;
+            EnumThreadWindows(GetCurrentThreadId(), (window, _) =>
+            {
+                if (GetWindow(window, gwOwner) != handle || !IsWindowVisible(window)) return true;
+                timer.Stop();
+                SendMessage(window, wmClose, 0, 0);
+                return false;
+            }, 0);
+        };
+        timer.Start();
+        return timer;
+    }
+
     internal static DesktopCredential Application(IWin32Window window, DesktopProfile profile, string method,
         bool remember, CredentialStore? store, CancellationToken ct, SavedTarget? entry = null)
     {
+        ct.ThrowIfCancellationRequested();
         var target = $"Dataverse  ·  {profile.Origin.Host}\nApplication  {profile.ApplicationId:D}";
         var storage = remember ? "After verification, save this credential with Windows for this account. It will replace the previous saved credential."
             : "Use only for this connection. Existing saved credentials stay unchanged.";
         switch (method)
         {
             case "reconnect":
-                Ask(window, "Reconnect to Dataverse", target,
+                Ask(window, ct, "Reconnect to Dataverse", target,
                     "Use the credential saved for this Windows account and verify the application again.", "Reconnect");
                 ct.ThrowIfCancellationRequested();
                 if (entry != null) return SavedSignIn.Application(entry);
                 return (store ?? throw new InvalidOperationException("Save the environment before reconnecting.")).Read();
             case "secret":
-                return DesktopCredential.Secret(Ask(window, "Client secret", target, storage, "Verify", 4096));
+                return DesktopCredential.Secret(Ask(window, ct, "Client secret", target, storage, "Verify", 4096));
             case "installed":
-                Ask(window, "Installed certificate", target, remember
+                Ask(window, ct, "Installed certificate", target, remember
                     ? "After verification, remember a reference to the certificate for this Windows account. The private key stays in the certificate store."
                     : "Choose a signing certificate in your Windows Personal store for this session.", "Choose");
                 ct.ThrowIfCancellationRequested();
-                return DesktopCredential.ChooseInstalled(window.Handle);
+                return DesktopCredential.ChooseInstalled(window, ct);
             case "pfx":
                 using (var picker = new OpenFileDialog
                 {
@@ -75,9 +138,10 @@ internal static class IdentityPrompt
                     AddToRecent = false
                 })
                 {
-                    if (picker.ShowDialog(window) != DialogResult.OK) throw new OperationCanceledException();
+                    using (WatchPicker(window, ct))
+                        if (picker.ShowDialog(window) != DialogResult.OK) throw new OperationCanceledException();
                     ct.ThrowIfCancellationRequested();
-                    var password = Ask(window, "Certificate password", target, remember
+                    var password = Ask(window, ct, "Certificate password", target, remember
                         ? "After verification, protect and save a local copy of the private key for this Windows account. The password is discarded."
                         : "The private key will be used in memory. Studio will not retain the key or password.", "Verify", 1024);
                     ct.ThrowIfCancellationRequested();
@@ -87,7 +151,8 @@ internal static class IdentityPrompt
         }
     }
 
-    private static string Ask(IWin32Window owner, string title, string target, string details, string action, int limit = 0)
+    private static string Ask(IWin32Window owner, CancellationToken ct, string title, string target,
+        string details, string action, int limit = 0)
     {
         using var font = new Font("Segoe UI", 10);
         using var form = new Form
@@ -125,7 +190,15 @@ internal static class IdentityPrompt
         input.TextChanged += (_, _) => ok.Enabled = input.TextLength > 0;
         form.CancelButton = cancel;
         form.AcceptButton = ok;
-        if (form.ShowDialog(owner) != DialogResult.OK) throw new OperationCanceledException();
-        return input.Text;
+        try
+        {
+            if (!ShowModal(form, owner, ct)) throw new OperationCanceledException();
+            return input.Text;
+        }
+        finally
+        {
+            input.Clear();
+            if (input.IsHandleCreated) input.ClearUndo();
+        }
     }
 }

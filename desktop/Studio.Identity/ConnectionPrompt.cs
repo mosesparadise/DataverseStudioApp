@@ -201,21 +201,10 @@ internal static class ConnectionPrompt
             }
         };
 
-        void Cancel()
-        {
-            try { dialog.BeginInvoke(() => dialog.DialogResult = DialogResult.Cancel); }
-            catch (InvalidOperationException) { /* The user closed the window first. */ }
-        }
-        dialog.Shown += (_, _) =>
-        {
-            if (ct.IsCancellationRequested) Cancel();
-            else paste.Focus();
-        };
+        dialog.Shown += (_, _) => { if (!ct.IsCancellationRequested) paste.Focus(); };
         try
         {
-            using var registration = ct.Register(Cancel);
-            if (dialog.ShowDialog(owner) != DialogResult.OK || pending == null) throw new OperationCanceledException();
-            ct.ThrowIfCancellationRequested();
+            if (!IdentityPrompt.ShowModal(dialog, owner, ct) || pending == null) throw new OperationCanceledException();
             var accepted = pending;
             pending = null;
             return accepted;

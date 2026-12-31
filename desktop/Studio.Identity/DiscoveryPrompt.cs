@@ -317,16 +317,7 @@ internal static class DiscoveryPrompt
         internal bool Open(IWin32Window owner, CancellationToken ct)
         {
             MaximumSize = Screen.FromHandle(owner.Handle).WorkingArea.Size;
-            void Cancel()
-            {
-                try { BeginInvoke(() => DialogResult = DialogResult.Cancel); }
-                catch (InvalidOperationException) { /* Already closed or about to show. */ }
-            }
-            Shown += (_, _) => { if (ct.IsCancellationRequested) Cancel(); };
-            using var registration = ct.Register(Cancel);
-            var result = ShowDialog(owner);
-            ct.ThrowIfCancellationRequested();
-            return result == DialogResult.OK;
+            return IdentityPrompt.ShowModal(this, owner, ct);
         }
 
         protected override void Dispose(bool disposing)

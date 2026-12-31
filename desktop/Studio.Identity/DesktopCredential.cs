@@ -37,8 +37,9 @@ internal sealed class DesktopCredential(CredentialKind kind, byte[] value, Guid?
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
-    internal static DesktopCredential ChooseInstalled(nint owner)
+    internal static DesktopCredential ChooseInstalled(IWin32Window owner, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         var all = store.Certificates;
@@ -49,10 +50,13 @@ internal sealed class DesktopCredential(CredentialKind kind, byte[] value, Guid?
                 if (Usable(certificate)) candidates.Add(certificate);
             if (candidates.Count == 0)
                 throw new InvalidOperationException("No current RSA signing certificate is available in your Personal store.");
-            var selected = X509Certificate2UI.SelectFromCollection(candidates, "Dataverse",
-                "Select the application's signing certificate.", X509SelectionFlag.SingleSelection, owner);
+            X509Certificate2Collection selected;
+            using (IdentityPrompt.WatchPicker(owner, ct))
+                selected = X509Certificate2UI.SelectFromCollection(candidates, "Dataverse",
+                    "Select the application's signing certificate.", X509SelectionFlag.SingleSelection, owner.Handle);
             try
             {
+                ct.ThrowIfCancellationRequested();
                 if (selected.Count != 1) throw new OperationCanceledException();
                 return new(CredentialKind.Installed, selected[0].GetCertHash(HashAlgorithmName.SHA256));
             }
