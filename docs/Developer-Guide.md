@@ -184,11 +184,15 @@ Set-Location src/Studio.Client
 playwright-cli -s=ds-client open about:blank
 playwright-cli -s=ds-client run-code --filename=test/browser-fixture.js
 playwright-cli -s=ds-client snapshot
+playwright-cli -s=ds-client run-code --filename=test/selection-flow.js
+playwright-cli -s=ds-client run-code --filename=test/browser-fixture.js
 playwright-cli -s=ds-client run-code --filename=test/application-flow.js
 playwright-cli -s=ds-client close
 ```
 
-The initial fixture shows eight groups and 40 executions. The application flow should return `result: passed`. Two synthetic HTTP 403 responses exercise rejection and withdrawal. Stop the preview with **Ctrl+C**. The [browser acceptance checklist](../src/Studio.Client/acceptance.md) covers the expanded reader, mobile layout, identity switches and negative tests.
+The initial fixture shows eight groups and 40 executions. The selection flow checks that a partial result missing the selected execution displays an error and recovers on retry. Load the fixture again for a fresh session. The application flow should return `result: passed`. Two synthetic HTTP 403 responses exercise rejection and withdrawal. Stop the preview with **Ctrl+C**. The [browser acceptance checklist](../src/Studio.Client/acceptance.md) covers the expanded reader, mobile layout, identity switches and negative tests.
+
+The [desktop guide](../desktop/README.md) covers the three Windows hosts, environment setup, masked Detail, isolated tests and artifact verification. Desktop projects have their own Windows build and CI workflow.
 
 ## Live Dataverse
 

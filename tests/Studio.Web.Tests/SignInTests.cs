@@ -143,10 +143,16 @@ public sealed class SignInTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, activate.StatusCode);
         var active = await Session();
         Assert.Single(cards.EnumerateFiles());
-        var criteria = new { from = DateTimeOffset.UtcNow.AddMinutes(-15), to = DateTimeOffset.UtcNow };
+        var end = DateTimeOffset.UtcNow;
+        var criteria = new { from = end.AddDays(-30), to = end };
         using var unscoped = await browser.PostAsJsonAsync("/api/v1/traces/search", criteria);
         Assert.Equal(HttpStatusCode.Conflict, unscoped.StatusCode);
         browser.DefaultRequestHeaders.Add("X-Studio-Scope", active.GetProperty("active").GetProperty("scope").GetString());
+        using var excessive = await browser.PostAsJsonAsync("/api/v1/traces/search", new { from = end.AddDays(-367), to = end });
+        Assert.Equal(HttpStatusCode.BadRequest, excessive.StatusCode);
+        var error = await excessive.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_query", error.GetProperty("code").GetString());
+        Assert.Contains("366 days", error.GetProperty("message").GetString());
         using var search = await browser.PostAsJsonAsync("/api/v1/traces/search", criteria);
         search.EnsureSuccessStatusCode();
         var first = (await search.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("rows")[0];

@@ -126,6 +126,44 @@ public class DataverseClientTests
             Assert.DoesNotContain(disallowed, url);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(7)]
+    [InlineData(30)]
+    [InlineData(366)]
+    public async Task ExtendedSearchUsesExactUtcBoundariesWithoutSplittingTheWindow(int days)
+    {
+        var from = DateTimeOffset.Parse("2024-01-01T05:30:00+05:30");
+        var to = from.AddDays(days).ToOffset(TimeSpan.FromHours(-5));
+        using var http = new Script(Page([]));
+        var result = await new DataverseClient(http.Client).SearchAsync(Scope, "token", new(from, to), Ct);
+        Assert.False(result.Limited);
+        var request = Assert.Single(http.Requests);
+        var url = Uri.UnescapeDataString(request.Url);
+        Assert.Contains($"$filter=createdon ge {from.UtcDateTime:O} and createdon lt {to.UtcDateTime:O}&", url);
+        Assert.DoesNotContain("messageblock", url);
+        Assert.DoesNotContain("exceptiondetails", url);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(100)]
+    public async Task CustomSearchStopsAfterTenPagesAndReportsPartialResults(int pageSize)
+    {
+        var from = DateTimeOffset.Parse("2026-05-12T11:30:00+02:00");
+        var pages = Enumerable.Range(1, 10).Select(page =>
+            Page(Enumerable.Range(0, pageSize).Select(_ => Row(Guid.NewGuid())).ToArray(),
+                Traces + "?$skiptoken=" + page)).ToArray();
+        using var http = new Script(pages);
+        var result = await new DataverseClient(http.Client).SearchAsync(Scope, "token",
+            new(from, from.AddDays(42).AddMinutes(17)), Ct);
+        Assert.Equal(10 * pageSize, result.Rows.Count);
+        Assert.Equal(10, http.Requests.Count);
+        Assert.All(http.Requests, request => Assert.Equal("odata.maxpagesize=100", request.Prefer));
+        Assert.True(result.Limited);
+        Assert.Contains(result.Warnings, warning => warning.Contains("partial"));
+    }
+
     [Fact]
     public async Task InvalidQueryOrDetailDoesNotContactDataverse()
     {
@@ -133,7 +171,8 @@ public class DataverseClientTests
         using var http = new Script();
         var client = new DataverseClient(http.Client);
         TraceQuery[] invalid = [
-            new(), new(now, now), new(now, now.AddHours(25)), new(now, now.AddMinutes(1), Mode: 2),
+            new(), new(From: now), new(To: now), new(now, now), new(now, now.AddMinutes(-1)),
+            new(now, now.AddDays(366).AddTicks(1)), new(now, now.AddMinutes(1), Mode: 2),
             new(now, now.AddMinutes(1), MinDepth: 4, MaxDepth: 3), new(RequestId: Guid.Empty),
             ByRequest with { Message = "Update" }, ByRequest with { From = now }
         ];

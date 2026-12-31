@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {reason} from './api';
 import {Btn, Dialog, Empty, Heading, Notice, Tool} from './Controls';
 import type {Investigation, Page, SearchResult, TraceApi, TraceRow, Workspace as Active} from './contracts';
@@ -13,6 +13,7 @@ import {
     groupKey,
     groupsOf,
     label,
+    localDateInput,
     lookupNames,
     numericFilters,
     timeRanges,
@@ -22,10 +23,16 @@ import {
 } from './trace';
 import './styles/trace.css';
 
-type Props = { active: Active; page: Page; go: (p: Page) => void; api: TraceApi; autoLoad: boolean; reopen?: string };
+type Props = {
+    active: Active; page: Page; go: (p: Page) => void; api: TraceApi; autoLoad: boolean; reopen?: string;
+    initialTraceId?: string; initialWindow?: string;
+    share?: (traceId: string) => void;
+    actions?: (rows: TraceRow[], investigate: (row: TraceRow) => void) => ReactNode
+};
 type Saved = { key: string; title: string; kind: string; id: string };
 type View = { title: string; filters: Filters };
-const describe = (f: Filters) => f.kind === 'typeName' ? timeRanges[f.window] : lookupNames[f.kind] + ' lookup';
+const describe = (f: Filters) => f.kind !== 'typeName' ? lookupNames[f.kind] + ' lookup' :
+    f.window === 'custom' ? f.fromDate + ' – ' + f.toDate + ' (local)' : timeRanges[f.window];
 
 function GroupList({groups, selected, choose}: { groups: Group[]; selected?: string; choose: (g: Group) => void }) {
     const [sort, order] = useState('Recent'), [offset, move] = useState(0);
@@ -101,12 +108,27 @@ function Query({filters: f, change, run, busy, canClassify}: {
                 <Tool icon="close" label="Clear search" onClick={() => change({...f, query: ''})}/> : <kbd>/</kbd>}
             </div>
             {!exact && <select className="live-select" value={f.window} aria-label="Time range"
-                               onChange={e => change({...f, window: e.target.value})}>
+                               onChange={e => {
+                                   const window = e.target.value;
+                                   if (window !== 'custom' || f.fromDate || f.toDate) return change({...f, window});
+                                   const start = new Date();
+                                   const toDate = localDateInput(start);
+                                   start.setDate(start.getDate() - 6);
+                                   change({...f, window, fromDate: localDateInput(start), toDate});
+                               }}>
                 {Object.entries(timeRanges).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
             <Btn icon="filter" className={expanded ? 'is-active' : ''} aria-expanded={expanded}
                  onClick={() => toggle(!expanded)}>Filters{!exact && (f.mode || fields.some(([k]) => f[k])) ? ' •' : ''}</Btn>
             <Btn kind="primary" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search'}</Btn>
         </div>
+        {!exact && f.window === 'custom' && <section className="surface live-box trace-dates" aria-label="Custom dates">
+            <label className="live-input">Start date<input type="date" required min="1753-01-01"
+                max={localDateInput(new Date())} value={f.fromDate} onChange={e => change({...f, fromDate: e.target.value})}/></label>
+            <label className="live-input">End date<input type="date" required min={f.fromDate || '1753-01-01'}
+                max={localDateInput(new Date())} value={f.toDate} onChange={e => change({...f, toDate: e.target.value})}/></label>
+            <small>Includes both dates in local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                Up to 366 days, subject to trace retention.</small>
+        </section>}
         {expanded && <section className="surface live-box live-filters">
             {exact ? <p>Exact identifiers search all retained records. Time and metadata filters are ignored.</p> :
                 <div className="live-fields">
@@ -127,7 +149,7 @@ function Query({filters: f, change, run, busy, canClassify}: {
                                                  checked={f.classify && canClassify}
                                                  onChange={e => change({...f, classify: e.target.checked})}/>
                 Classify exceptions
-                · {canClassify ? 'Allow the server to check exception text for up to 200 executions per read.' : 'Disabled for this environment.'}
+                · {canClassify ? 'Check exception text for up to 200 executions per read.' : 'Disabled for this environment.'}
             </label>
             <Btn icon="refresh" kind="text-btn" onClick={() => {
                 change(defaultFilters);
@@ -137,7 +159,8 @@ function Query({filters: f, change, run, busy, canClassify}: {
     </form>;
 }
 
-export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
+export function Workspace({active, page, go, api, autoLoad, reopen, initialTraceId, initialWindow,
+                              share, actions}: Props) {
     const needsSnapshot = useRef(false);
     const [filters, change] = useState(defaultFilters), [applied, setApplied] = useState(defaultFilters);
     const [result, load] = useState<SearchResult>(), [data, inspect] = useState<Investigation>(), [selected, select] = useState<Group>();
@@ -147,6 +170,7 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
     const search = useRef<AbortController | undefined>(undefined),
         open = useRef<AbortController | undefined>(undefined);
     const canClassify = active.capabilities?.classify === true, canRead = active.capabilities?.detail === true;
+    const investigationPanel = useRef<HTMLElement>(null);
     const rows = result?.rows || [], groups = groupsOf(rows);
     const marked = saved.some(x => x.key === selected?.key);
     const scope = describe(applied) + (result?.limited ? ' · Partial results' : '') + ' · ' + asOf;
@@ -165,7 +189,12 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
                 ...key,
                 classify: canClassify && classification
             }, req.signal);
-            if (!req.signal.aborted) inspect(next);
+            if (req.signal.aborted) return;
+            if (!next.rows.some(r => r.id === row.id)) {
+                alert('The selected execution is absent from this correlation. Refresh the results and select it again.');
+                return;
+            }
+            inspect(next);
         } catch (e) {
             if (!req.signal.aborted) alert(reason(e))
         } finally {
@@ -221,7 +250,9 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
     // The verified scope is the component key. Query state and bodies do not survive a scope change.
     useEffect(() => {
         if (autoLoad) {
-            const initial = reopen ? {...defaultFilters, kind: 'correlationId', query: reopen} : defaultFilters;
+            const initial = initialTraceId ? {...defaultFilters, kind: 'traceId', query: initialTraceId} :
+                reopen ? {...defaultFilters, kind: 'correlationId', query: reopen} :
+                initialWindow ? {...defaultFilters, window: initialWindow} : defaultFilters;
             change(initial);
             void run(initial);
         }
@@ -297,6 +328,7 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
     return <>
         <Heading title="Trace Explorer"
                  description="Investigate plug-in activity across requests and execution depths.">
+            {actions?.(rows, investigate)}
             <Btn icon="folder" disabled={!result} onClick={() => {
                 rename('');
                 save(true)
@@ -311,7 +343,7 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
         <Metrics rows={rows}/>
         <Query filters={filters} change={change} busy={busy} run={run} canClassify={canClassify}/>
         <div className="results-meta"><span aria-live="polite"><Icon name="info" size={13}/>
-            {busy ? 'Searching Dataverse…' : error && !result ? 'Search failed' : rows.length + (rows.length === 1 ? ' match · ' : ' matches · ') + describe(applied) + (applied.classify ? ' · Classification requested' : ' · Metadata only')}
+            {busy ? 'Searching Dataverse…' : error && !result ? 'Search failed' : rows.length + (rows.length === 1 ? ' match · ' : ' matches · ') + describe(applied) + (applied.classify ? ' · Exception classification requested' : ' · Exception classification off')}
             {JSON.stringify(filters) !== JSON.stringify(applied) && ' · Unapplied changes'}
             {JSON.stringify(filters) !== JSON.stringify(defaultFilters) &&
                 <Btn kind="text-btn" onClick={() => submit(defaultFilters)}>Clear filters</Btn>}</span>
@@ -324,14 +356,14 @@ export function Workspace({active, page, go, api, autoLoad, reopen}: Props) {
         {groups.length ? <div className="explorer-workspace">
             <GroupList groups={groups} selected={selected?.key} choose={g => {
                 void choose(g);
-                if (window.innerWidth < 760) document.querySelector('.investigation-panel')?.scrollIntoView()
+                if (document.body.clientWidth < 760) investigationPanel.current?.scrollIntoView()
             }}/>
-            <section className="investigation-panel" aria-label="Selected correlation group">
+            <section ref={investigationPanel} className="investigation-panel" aria-label="Selected correlation group">
                 {loading ? <Empty title="Loading correlation…" icon="layers"/> : issue ?
                     <Notice danger>{issue} {selected && <Btn onClick={() => void choose(selected)}>Retry</Btn>}</Notice>
                     : data && selected &&
                     <InvestigationPanel key={data.snapshotId} data={data} api={api} allow={canRead} saved={marked}
-                                        save={bookmark} compare={() => go('Compare')}
+                                        save={bookmark} compare={() => go('Compare')} share={share}
                                         matchCount={selected.matches.length} selectedId={selected.entry.id}/>}
             </section>
         </div> : busy ? <Empty title="Searching Dataverse…" icon="clock"/> : !error &&

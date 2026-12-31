@@ -5,6 +5,8 @@ namespace Studio.Dataverse;
 
 public sealed partial class DataverseClient
 {
+    /// <summary>Maximum elapsed UTC days in a trace search, including a full leap year.</summary>
+    public const int MaxSearchDays = 366;
     private const int RowLimit = 1000;
 
     public Task<TracePage> SearchAsync(VerifiedEnvironment scope, string token, TraceQuery query, CancellationToken ct) =>
@@ -116,7 +118,7 @@ public sealed partial class DataverseClient
             return $"requestid eq {id}";
         }
         if (query.From is not DateTimeOffset from || query.To is not DateTimeOffset to
-            || from >= to || to - from > TimeSpan.FromDays(1) || query.Mode is not (null or 0 or 1)
+            || from >= to || to - from > TimeSpan.FromDays(MaxSearchDays) || query.Mode is not (null or 0 or 1)
             || query.StepId == Guid.Empty || query.MinDurationMs < 0 || query.MinDepth <= 0 || query.MaxDepth <= 0
             || query.MinDepth > query.MaxDepth)
             throw new DataverseException("invalid_query", 400);

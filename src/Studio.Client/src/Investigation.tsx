@@ -45,8 +45,8 @@ function Inspector({row: r, link, snapshot, api, allow, pick, initial}: InspectP
                 <span className="exception-count">1</span>}</button>)}</div>
         <div className={'inspector-content' + (details && allow ? ' has-reader' : '')} key={details && allow ? 'reader' : tab}>
             {!allow &&
-                <p className="live-muted"><Icon name="lock" size={13}/> Metadata only. Trace messages and exception text
-                    are disabled for this environment.</p>}
+                <p className="live-muted"><Icon name="lock" size={13}/> The current trace access setting
+                    hides trace messages and exception text.</p>}
             {details && allow ?
                 <DiagnosticReader section={tab === 'Exception' ? 'Exception' : 'Trace messages'} change={choose} row={r} snapshot={snapshot} api={api}/>
                 : tab === 'Evidence' ? link ? <><Facts
@@ -111,10 +111,11 @@ type Props = {
     saved: boolean;
     save: () => void;
     compare: () => void;
+    share?: (traceId: string) => void;
     selectedId?: string
 };
 
-export function InvestigationPanel({data, matchCount, api, allow, saved, save, compare, selectedId}: Props) {
+export function InvestigationPanel({data, matchCount, api, allow, saved, save, compare, selectedId, share}: Props) {
     const {rows, metrics: m, links} = data;
     const errors = rows.filter(r => r.hasException), root = rows.find(r => r.depth === 1) || rows[0];
     const [id, select] = useState(selectedId || errors[0]?.id || root?.id), [view, setView] = useState('Waterfall'), [zoom, scale] = useState(1);
@@ -130,7 +131,7 @@ export function InvestigationPanel({data, matchCount, api, allow, saved, save, c
         select(target);
         setInitial(tab);
         bump(revision + 1);
-        if (focus || window.innerWidth < 760) requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('.execution-inspector')?.focus());
+        if (focus || document.body.clientWidth < 760) requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('.execution-inspector')?.focus());
     }
 
     if (!rows.length) return <Empty title="No accessible trace rows"><p>Access or trace retention may have changed.
@@ -140,7 +141,7 @@ export function InvestigationPanel({data, matchCount, api, allow, saved, save, c
         <div className="investigation-header">
             <div className="investigation-title">
                 <button className="mobile-back"
-                        onClick={() => document.querySelector('.trace-list-panel')?.scrollIntoView()}>← Correlation
+                        onClick={() => panel.current?.closest('.explorer-workspace')?.querySelector('.trace-list-panel')?.scrollIntoView()}>← Correlation
                     groups
                 </button>
                 <div className="title-with-badge"><h2>{label(root)}</h2><span
@@ -151,6 +152,7 @@ export function InvestigationPanel({data, matchCount, api, allow, saved, save, c
             </div>
             <div className="investigation-actions"><Tool icon="sort" label="Compare this investigation"
                                                          disabled={!root.correlationId} onClick={compare}/>
+                {share && <Tool icon="link" label="Share selected execution" onClick={() => share(row.id)}/>}
                 <Tool icon="bookmark" label={saved ? 'Remove bookmark' : 'Save investigation'} aria-pressed={saved}
                       onClick={save}/></div>
         </div>

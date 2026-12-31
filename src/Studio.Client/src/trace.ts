@@ -2,7 +2,7 @@ import type {TraceRow} from './contracts';
 
 export const defaultFilters = {
     kind: 'typeName', query: '', window: '15', entity: '', message: '', mode: '', minDepth: '', maxDepth: '',
-    minDurationMs: '', stepId: '', classify: false
+    minDurationMs: '', stepId: '', classify: false, fromDate: '', toDate: ''
 };
 export type Filters = typeof defaultFilters;
 // Match the API's nullable Int32 fields, including zero-duration executions.
@@ -22,8 +22,36 @@ export const timeRanges: Record<string, string> = {
     '15': 'Last 15 min',
     '60': 'Last hour',
     '360': 'Last 6 hours',
-    '1440': 'Last 24 hours'
+    '1440': 'Last 24 hours',
+    '4320': 'Last 3 days',
+    '10080': 'Last 7 days',
+    '43200': 'Last 30 days',
+    custom: 'Custom dates'
 };
+
+export function localDateInput(date: Date) {
+    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
+function createdRange(f: Filters, now: number) {
+    if (!Object.hasOwn(timeRanges, f.window)) throw new Error('Select a supported time range.');
+    if (f.window !== 'custom') return {from: new Date(now - Number(f.window) * 60000).toISOString(), to: new Date(now).toISOString()};
+    const midnight = (value: string) => {
+        const date = new Date(value + 'T00:00:00');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || localDateInput(date) !== value || date.getFullYear() < 1753)
+            throw new Error('Enter a valid start and end date.');
+        return date;
+    };
+    const start = midnight(f.fromDate), end = midnight(f.toDate);
+    if (start > end) throw new Error('The end date must be on or after the start date.');
+    if (end.getTime() > now) throw new Error('Choose dates up to today.');
+    // Calendar dates include the end day. The API uses an exclusive UTC boundary.
+    // Advance one local calendar day so DST transitions include every retained record.
+    end.setDate(end.getDate() + 1);
+    if (end.getTime() - start.getTime() > 366 * 86400000)
+        throw new Error('Choose a shorter range. A search can span up to 366 days.');
+    return {from: start.toISOString(), to: end.toISOString()};
+}
 
 export function isGuid(id: string) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) &&
@@ -38,11 +66,9 @@ export function buildQuery(f: Filters, now = Date.now()): { path: 'open' | 'sear
         if (!isGuid(id)) throw new Error('Enter a complete, nonzero GUID.');
         return {path: f.kind === 'requestId' ? 'search' : 'open', body: {[f.kind]: id, classify: f.classify}};
     }
-    if (!Object.hasOwn(timeRanges, f.window)) throw new Error('Select a supported time range.');
     if (f.stepId && !isGuid(f.stepId.trim())) throw new Error('Enter a valid step ID.');
     const body: Record<string, unknown> = {
-        from: new Date(now - Number(f.window) * 60000).toISOString(),
-        to: new Date(now).toISOString(),
+        ...createdRange(f, now),
         classify: f.classify
     };
     if (query) body.typeName = query;

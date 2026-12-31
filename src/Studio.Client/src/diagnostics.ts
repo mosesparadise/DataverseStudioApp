@@ -1,4 +1,4 @@
-// Only classify already masked strings. Every hint points to literal text on the displayed line.
+// Classify only the text authorized for display. Every hint points to literal text on the displayed line.
 export type LineKind = 'plain' | 'trace' | 'info' | 'debug' | 'warning' | 'error' | 'exception' | 'inner' | 'frame' | 'key' | 'json' | 'divider';
 export type DiagnosticLine = {
     number: number;

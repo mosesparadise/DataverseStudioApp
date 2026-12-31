@@ -287,7 +287,7 @@ Verify the response's bound request context against Owner and Scope **before** d
 
 ### Discovery
 
-Validate a typed input union. Exactly one of an ID lookup or a bounded creation-time window is allowed. Normalize GUIDs, require positive range widths, reject an end before the start and cap custom searches at 24 hours. Convert explicitly zoned values to UTC. Require the user to disambiguate repeated local times and reject nonexistent times. Use half-open windows. Validate the time range, integer limits, filter names and lengths before constructing a query.
+Validate a typed input union. Exactly one of an ID lookup or a bounded creation-time window is allowed. Normalize GUIDs, require positive range widths, reject an end before the start and cap searches at 366 elapsed days. Convert the start of the first local calendar day and the start of the day following the selected end date to UTC. Use half-open windows so clock changes and month boundaries are handled consistently. Rolling 3, 7 and 30 day presets use elapsed time. Validate the time range, integer limits, filter names and lengths before constructing a query.
 
 Define `M` as the following projection. `C` is M plus both constructor fields. The notation below shows the logical query before URL encoding. The server replaces the named projection and placeholders, escapes string literals by doubling apostrophes, then encodes exactly once.
 

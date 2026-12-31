@@ -1,0 +1,171 @@
+name: Desktop CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feature/live-desktop-hosts]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+  schedule:
+    - cron: '43 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  NPM_CONFIG_FUND: 'false'
+  NuGetAudit: 'true'
+  NuGetAuditMode: all
+  WarningsAsErrors: 'NU1900;NU1903;NU1904;NU1905'
+
+jobs:
+  test:
+    name: Desktop builds, dependency audits and tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Audit viewer dependencies
+        run: npm.cmd --prefix src/Studio.Client audit --include=dev --audit-level=high
+      - name: Audit Electron dependencies
+        run: npm.cmd --prefix desktop/electron audit --include=dev --audit-level=high
+      - run: npm.cmd --prefix src/Studio.Client ci --no-audit
+      - run: node desktop/ui/build.mjs
+      - name: Audit isolated Playwright dependencies
+        run: npm.cmd --prefix desktop/tests audit --include=dev --audit-level=high
+      - name: Restore desktop renderer tests
+        working-directory: desktop/tests
+        run: npm.cmd ci --ignore-scripts --no-audit
+      - name: Install Chromium headless shell
+        working-directory: desktop/tests
+        run: npx.cmd playwright install --only-shell chromium
+      - name: Test the desktop viewer in Chromium with an isolated host
+        working-directory: desktop/tests
+        run: npm.cmd test
+      - run: npm.cmd --prefix src/Studio.Client test
+      - run: npm.cmd --prefix desktop/electron ci --ignore-scripts --no-audit
+      - run: npm.cmd --prefix desktop/electron test
+      - name: Audit NuGet, build all desktop projects and run both .NET suites
+        run: ./desktop/CI-BuildDotNet.ps1 -RunTests
+      - name: Verify Dataverse tenant discovery and read-only transport
+        run: dotnet test tests/Studio.Dataverse.Tests/Studio.Dataverse.Tests.csproj -c Release
+
+  codeql:
+    name: Desktop CodeQL (${{ matrix.language }})
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: csharp, mode: manual, os: windows-latest }
+          - { language: javascript-typescript, mode: none, os: ubuntu-latest }
+          - { language: actions, mode: none, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.language == 'csharp'
+        with:
+          dotnet-version: 10.0.x
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
+          queries: security-extended
+      - name: Trace the Windows host, sidecar, shared engine and test builds
+        if: matrix.language == 'csharp'
+        run: ./desktop/CI-BuildDotNet.ps1
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /desktop/language:${{ matrix.language }}
+          output: ${{ runner.temp }}/desktop-sarif
+      - name: Block high and critical findings in this scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/desktop-sarif"
+          if [[ "$RUNNER_OS" == Windows ]]; then dir="$(cygpath -u "$dir")"; fi
+          jq -es '
+            [.[].runs[]] as $runs |
+            ($runs | length > 0) and
+            all($runs[];
+              ([.tool.driver, .tool.extensions[]?] | map(.rules[]?) |
+                map({key: .id, value: (.properties["security-severity"] // "0" | tonumber)}) |
+                from_entries) as $scores |
+              all(.results[]?; ($scores[.ruleId] // 0) < 7)
+            )
+          ' "$dir"/*.sarif
+
+  package:
+    name: Publish Windows x64 desktop artifacts
+    needs: [test, codeql]
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm.cmd --prefix src/Studio.Client ci --no-audit
+      - run: node desktop/ui/build.mjs
+      - name: Publish both WebView2 hosts with .NET included
+        run: |
+          foreach ($hostName in 'Wpf', 'Avalonia') {
+            dotnet publish "desktop/Studio.$hostName/Studio.$hostName.csproj" -c Release -r win-x64 --self-contained true -p:DebugSymbols=false -p:DebugType=None -o "artifacts/desktop-ci/$hostName"
+            if ($LASTEXITCODE) { throw "$hostName publish failed." }
+          }
+      - name: Publish Electron with its self-contained .NET host
+        run: ./desktop/electron/Build-Electron.ps1 -OutputRoot "$PWD/artifacts/desktop-ci"
+      - name: Verify packaging policy and failure recovery with isolated fixtures
+        run: ./desktop/packaging/Test-StudioPackaging.ps1 -Sandbox "$PWD/artifacts/desktop-ci/sandbox"
+      - name: Check host contents, sandboxed installation and disconnected startup
+        run: ./desktop/CI-Package.ps1 -OutputRoot "$PWD/artifacts/desktop-ci" -Smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DataverseStudio-Wpf-win-x64-${{ github.sha }}
+          path: artifacts/desktop-ci/packages/Wpf/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DataverseStudio-Avalonia-win-x64-${{ github.sha }}
+          path: artifacts/desktop-ci/packages/Avalonia/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DataverseStudio-Electron-win-x64-${{ github.sha }}
+          path: artifacts/desktop-ci/packages/Electron/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

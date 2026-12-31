@@ -35,7 +35,7 @@ ring. Starting the server with a different working directory does not migrate th
    read access to Plug-in Trace Log. An empty table is a valid result.
 4. Review the URL, tenant, account and organization before **Open now**. Treat an unverified environment type as
    production. A review expires after two minutes.
-5. **Trace Explorer** reads the last 15 minutes of metadata. Choose up to 24 hours, filter by plug-in and operation or
+5. **Trace Explorer** reads the last 15 minutes of metadata. Choose a preset up to 30 days or an inclusive custom date range of up to 366 elapsed days, filter by plug-in and operation or
    enter an exact request or correlation ID. Opening an execution retrieves the available correlation independently of
    the search filters. Read across requests, plug-ins and depths. Check warnings for incomplete results. Depth alone
    cannot establish a parent.
