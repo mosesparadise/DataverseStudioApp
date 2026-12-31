@@ -54,6 +54,8 @@ function Studio({initial}: {initial: DesktopState}) {
     const [zoom, resize] = useState(100)
     const [overlay, show] = useState<'connect' | 'share' | 'open' | 'switch'>()
     const [link, type] = useState('')
+    const [activations, setActivations] = useState<string[]>([])
+    const inFlight = useRef(false)
     const seq = useRef(0)
     const active = state.workspaces.find(w => w.scope === state.active)
     const page = (active && pagesByTab[active.scope]) || 'Trace Explorer'
@@ -65,6 +67,10 @@ function Studio({initial}: {initial: DesktopState}) {
     }, [state.active])
     const close = useCallback(() => {show(undefined); type('')}, [])
     const commit = useCallback<Commit>(async (action, body) => {
+        // Do not let a second UI command supersede an accepted native transition.
+        // A host refresh can still revoke the current workspace immediately.
+        if (inFlight.current && action !== 'session') throw new Error('Wait for the current request to finish.')
+        inFlight.current = true
         const request = ++seq.current
         wait(true)
         warn('')
@@ -72,6 +78,7 @@ function Studio({initial}: {initial: DesktopState}) {
             const next = validate(await invoke<DesktopState>(action, body))
             if (request !== seq.current) throw new Error('The active workspace changed. Try again.')
             update(next)
+            if (action === 'signout') setActivations([])
             if (next.sessionWarning) warn(next.sessionWarning)
             const scopes = new Set(next.workspaces.map(w => w.scope))
             const scope = next.active
@@ -94,7 +101,10 @@ function Studio({initial}: {initial: DesktopState}) {
             }
             return next
         } finally {
-            if (request === seq.current) wait(false)
+            if (request === seq.current) {
+                inFlight.current = false
+                wait(false)
+            }
         }
     }, [close])
     const failed = useCallback((e: Error) => warn(e.message), [])
@@ -103,6 +113,14 @@ function Studio({initial}: {initial: DesktopState}) {
         menu(false)
         void commit('resolve', {link: value.trim()}).catch(failed)
     }, [close, commit, failed])
+    // Activation can arrive from another process while a native sign-in dialog
+    // is open. Drain in order only after the host's latest state has rendered.
+    useEffect(() => {
+        if (!activations.length || busy || inFlight.current || overlay || state.pendingLink ||
+            state.waitingLinkId || state.linkError) return
+        setActivations(current => current.slice(1))
+        openLink(activations[0])
+    }, [activations, busy, overlay, state, openLink])
     const catalog = !state.automation && !state.configLocked && !!state.environments
     const selectedItem = state.environments?.find(item => item.id === state.selectedEnvironmentId)
     const changeAccess = traceAccessAction({state, active, commit, busy}, selectedItem)
@@ -147,9 +165,11 @@ function Studio({initial}: {initial: DesktopState}) {
     useEffect(() => {
         document.title = 'Dataverse Studio · ' + initial.candidate
         const stop = listen(event => {
-            if (event.event === 'link') openLink(event.link)
+            if (event.event === 'link')
+                setActivations(current => current.length < 4 ? [...current, event.link] : current)
             if (event.event === 'refresh') void commit('session', {}).then(next => {
                 if (next.active) return
+                if (!next.waitingLinkId) setActivations([])
                 close()
                 menu(false)
                 window.scrollTo(0, 0)
@@ -162,7 +182,7 @@ function Studio({initial}: {initial: DesktopState}) {
             }).catch(failed)
         })
         return () => {stop(); cancelAnimationFrame(frame)}
-    }, [initial, openLink, commit, failed, close])
+    }, [initial, commit, failed, close])
     useEffect(() => {
         function keys(e: KeyboardEvent) {
             if (e.ctrlKey && ['=', '+', '-', '0'].includes(e.key)) {
@@ -174,6 +194,7 @@ function Studio({initial}: {initial: DesktopState}) {
             if (e.key === 'Escape') menu(false)
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault()
+                if (busy || state.waitingLinkId) return
                 type('')
                 show('open')
             }
@@ -184,7 +205,7 @@ function Studio({initial}: {initial: DesktopState}) {
         }
         window.addEventListener('keydown', keys)
         return () => window.removeEventListener('keydown', keys)
-    }, [active])
+    }, [active, busy, state.waitingLinkId])
     function nav([p, icon]: [Page, SymbolName]) {
         const chosen = page === p
         return <button key={p} className={'nav-item' + (chosen ? ' active' : '')}
@@ -197,9 +218,20 @@ function Studio({initial}: {initial: DesktopState}) {
     const account = () => {menu(false); show('connect')}
     const signout = () => void commit('signout', {}).catch(failed)
     const currentLink = state.pendingLink
+    const waitingId = state.waitingLinkId
+    function dismissReview() {
+        if (busy) return
+        if (currentLink) void commit('cancel', {reviewId: currentLink.reviewId}).catch(failed)
+        else update(current => ({...current, linkError: null}))
+    }
+    const waitingNotice = waitingId && <Notice>
+        An investigation link is waiting. Connect to the matching environment to review it.
+        <Btn kind="text-btn" disabled={busy} onClick={() => void commit('cancel', {reviewId: waitingId}).catch(failed)}>
+            Dismiss link</Btn>
+    </Notice>
     const toggle = () => setDark(!dark)
     return <>
-        {!active ? <Landing state={state} commit={commit} busy={busy} issue={issue} failed={failed}
+        {!active ? <Landing state={state} commit={commit} busy={busy} issue={issue} failed={failed} waitingNotice={waitingNotice}
             theme={dark} toggle={toggle} account={account}/> : <>
             <aside className={'sidebar' + (mobile ? ' open' : '')} aria-label="Main navigation">
                 <Logo/>
@@ -213,6 +245,7 @@ function Studio({initial}: {initial: DesktopState}) {
                 <div className="nav-caption workspace-caption">WORKSPACE</div>
                 <nav>{pages.slice(4, 7).map(nav)}
                     <button className="nav-item" title="Open investigation link" aria-label="Open investigation link"
+                        disabled={busy || !!waitingId}
                         onClick={() => {menu(false); type(''); show('open')}}>
                         <Icon name="link"/><span>Open link</span>
                     </button>
@@ -245,7 +278,8 @@ function Studio({initial}: {initial: DesktopState}) {
                             onClick={editAccess}><Icon name="shield" size={13}/>{level(active)}<Icon name="down" size={12}/></button> :
                             <span className={badge} title={accessNote(active)}>
                                 <Icon name="shield" size={13}/>{level(active)}</span>}
-                        <Tool icon="link" label="Open link (Ctrl K)" onClick={() => {type(''); show('open')}}/>
+                        <Tool icon="link" label="Open link (Ctrl K)" disabled={busy || !!waitingId}
+                            onClick={() => {type(''); show('open')}}/>
                         <Tool icon={dark ? 'sun' : 'moon'} label="Toggle colour theme" onClick={toggle}/>
                         <Btn icon="shield" className="d-account" aria-label="Connect an identity" onClick={account} disabled={busy}>
                             <span>Switch identity</span><Icon name="down" size={13}/>
@@ -255,6 +289,7 @@ function Studio({initial}: {initial: DesktopState}) {
                 </header>
                 <UnmaskedSession value={unmaskedSession}><UnmaskedWarning/></UnmaskedSession>
                 <main className="main-content">
+                    {waitingNotice}
                     {issue && <Notice danger>{issue} <Btn kind="text-btn" onClick={() => warn('')}>Dismiss</Btn></Notice>}
                     {state.workspaces.filter(w => visited.has(w.scope)).map(w => {
                         const current = w.scope === state.active
@@ -343,13 +378,15 @@ function Studio({initial}: {initial: DesktopState}) {
                 {overlay === 'share' && <Copy label="Copy investigation link" value={link}/>}</div>
         </Dialog>}
         {(currentLink || state.linkError) && <Dialog title={currentLink ? 'Review investigation' : 'Link unavailable'}
-            close={() => void commit('cancel', {}).catch(failed)}
-            footer={<><Btn disabled={busy} onClick={() => void commit('cancel', {}).catch(failed)}>
+            close={dismissReview}
+            footer={<><Btn disabled={busy} onClick={dismissReview}>
                 {currentLink ? 'Cancel' : 'Close'}</Btn>
-                {currentLink && <Btn kind="primary" disabled={busy} onClick={() => void commit('confirm', {}).catch(failed)}>
+                {currentLink && <Btn kind="primary" disabled={busy}
+                    onClick={() => void commit('confirm', {reviewId: currentLink.reviewId}).catch(failed)}>
                     Open investigation</Btn>}</>}>
             {currentLink ? <><p>Check the environment and account. Studio will read the execution again using your access.</p>
-                <Facts items={[['Environment', currentLink.name], ['Identity', currentLink.account]]}/></> :
+                <Facts items={[['Environment', currentLink.name], ['Identity', currentLink.account],
+                    ['Trace ID', currentLink.traceId]]}/></> :
                 <p>{state.linkError}</p>}
             {issue && <Notice danger>{issue}</Notice>}
         </Dialog>}

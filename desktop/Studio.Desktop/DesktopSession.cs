@@ -17,7 +17,10 @@ internal sealed partial class DesktopSession : IDisposable
     private readonly bool automation;
     private DesktopWorkspace? active;
     private CancellationTokenSource? connecting;
-    private (Guid Scope, Guid Row)? pending;
+    private sealed record WaitingLink(Guid Id, string Target, Guid Row);
+    private sealed record LinkReview(Guid Id, Guid Scope, Guid Row);
+    private WaitingLink? waiting;
+    private LinkReview? pending;
     private readonly CancellationTokenSource closing = new();
     private int generation;
     private bool disposed;
@@ -65,9 +68,11 @@ internal sealed partial class DesktopSession : IDisposable
             environments,
             selectedEnvironmentId = showSaved && !identity.TemporaryEnvironment ? identity.SelectedEnvironmentId : null,
             workspaces = active == null ? [] : new[] { active.Display() },
+            waitingLinkId = waiting?.Id,
             pendingLink = active != null && pending is { } p && p.Scope == active.Scope ? new
             {
-                name = active.Live.Target.Environment.Name, account = active.Live.Account, managed = false
+                reviewId = p.Id, traceId = p.Row, name = active.Live.Target.Environment.Name,
+                account = active.Live.Account, managed = false
             } : null,
             reopenTraceId = reopen, linkError = error
         };
@@ -194,20 +199,29 @@ internal sealed partial class DesktopSession : IDisposable
             case "signout":
                 return State(sessionWarning: EndCurrent(signOut: true) ? null :
                     "The session ended, but Windows could not remove the saved sign-in. Use Forget or remove the environment to retry.");
-            case "select": Find(body); break;
+            case "select": Find(body); return State();
             case "share": return Share(Find(body), body.GetProperty("traceId").GetGuid());
             case "resolve": return Resolve(Text(body, "link"));
-            case "confirm":
-                var selection = pending;
-                pending = null;
-                if (selection is not { } p || active == null || p.Scope != active.Scope) throw new DesktopError(Unavailable);
+            case "confirm" or "cancel":
+                if (body.EnumerateObject().Count() != 1 || !body.TryGetProperty("reviewId", out var value) ||
+                    value.ValueKind != JsonValueKind.String || !value.TryGetGuid(out var id) || id == Guid.Empty)
+                    throw new DesktopError(Unavailable);
+                if (action == "cancel" && waiting?.Id == id)
+                {
+                    waiting = null;
+                    return State();
+                }
+                if (pending is not { } p || p.Id != id || active == null || p.Scope != active.Scope)
+                    throw new DesktopError(Unavailable);
+                if (action == "cancel")
+                {
+                    pending = null;
+                    return State();
+                }
                 active.CheckAccess(p.Scope);
                 return ResetInvestigation(active.Live, p.Row);
-            case "cancel": break;
             default: throw new DesktopError("Unknown desktop operation.");
         }
-        pending = null;
-        return State();
     }
 
     // A visibility downgrade or an incoming link must invalidate every in-flight
@@ -235,11 +249,12 @@ internal sealed partial class DesktopSession : IDisposable
         finally { Clear(); }
     }
 
-    private void Clear()
+    private void Clear(bool keepWaitingLink = false)
     {
         generation++;
         var before = active;
         pending = null;
+        if (!keepWaitingLink) waiting = null;
         active = null;
         before?.Dispose();
     }
@@ -332,9 +347,14 @@ internal sealed partial class DesktopSession : IDisposable
             try { identity.Accept(verified); }
             catch (Exception e) when (IdentityError(e))
             { throw new DesktopError("Studio could not save or switch environments. Refresh the list and check Windows storage access."); }
-            Clear();
+            Clear(keepWaitingLink: true);
             if (identity.ConfigLocked) identity.MaskDetails();
             active = new DesktopWorkspace(verified, identity.AccessLevel);
+            if (waiting is { } request && request.Target == Reference(active))
+            {
+                waiting = null;
+                pending = new(Guid.NewGuid(), active.Scope, request.Row);
+            }
             return State();
         }
     }
@@ -358,14 +378,24 @@ internal sealed partial class DesktopSession : IDisposable
 
     private object Resolve(string link)
     {
-        pending = null;
+        // A second activation must never replace an approval that is on screen.
+        if (automation || connecting != null || pending != null || waiting != null)
+            throw new DesktopError(Unavailable);
+        if (link.Length >= 512) return State(error: Unavailable);
         var parts = link.Split('/');
-        if (active == null || parts.Length != 6 || parts[0] is not ("dsv-wpf:" or "dsv-avalonia:" or "dsv-electron:") ||
-            parts[1] != "" || parts[2] != "trace" || parts[3] != Reference(active) || parts[4] != "live" ||
+        if (parts.Length != 6 || parts[0] is not ("dsv-wpf:" or "dsv-avalonia:" or "dsv-electron:") ||
+            parts[1] != "" || parts[2] != "trace" || parts[3].Length != 64 ||
+            !parts[3].All(char.IsAsciiHexDigitLower) || parts[4] != "live" ||
             !Guid.TryParseExact(parts[5], "D", out var row) || row == Guid.Empty)
             return State(error: Unavailable);
+        if (active == null)
+        {
+            waiting = new(Guid.NewGuid(), parts[3], row);
+            return State();
+        }
+        if (parts[3] != Reference(active)) return State(error: Unavailable);
         active.CheckAccess(active.Scope);
-        pending = (active.Scope, row);
+        pending = new(Guid.NewGuid(), active.Scope, row);
         return State();
     }
 

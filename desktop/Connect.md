@@ -46,6 +46,10 @@ To troubleshoot a redacted value, stop screen sharing and select **Unmasked trac
 
 Choose **Mask now** to clear the investigation and return to masked viewing without signing in again. Opening an investigation link also clears unmasked access. Reconnecting, switching environments, signing out, expiry and closing the app end the opt-in. A link or connection string cannot enable it. Managed launches keep their configured limits.
 
+### Open an investigation link
+
+If a link launches Studio before sign-in, connect to the matching environment or choose **Dismiss link**. Studio keeps the request in memory while you connect. Check the environment, account and trace ID before you choose **Open investigation**. Each link needs its own approval. Links arriving while you switch accounts wait for the switch to finish.
+
 This preference changes neither Dataverse permissions nor trace logging. Text must have been captured, retained and readable by the connected identity. Search covers 24 hours initially. Try **Last 3 days**, **Last 7 days**, **Last 30 days** or **Custom dates** and select **Search**. Open a correlation, select an execution, then open **Trace messages** or **Exception**.
 
 ## Optional connection strings

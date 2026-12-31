@@ -46,7 +46,7 @@ const signInMethods = ['microsoft', 'browser', 'pfx', 'installed', 'secret']
 const setupMethods = new Set([...signInMethods, 'discover', 'discoverBrowser'])
 const methods = new Set([...signInMethods, 'reconnect', 'connectionString', 'saved', 'changeAccess'])
 const fields = {
-    session: [], ready: [], signout: [], confirm: [], cancel: [], cancelConnect: [],
+    session: [], ready: [], signout: [], confirm: ['reviewId'], cancel: ['reviewId'], cancelConnect: [],
     maskDetails: ['scope'],
     select: ['scope'], resolve: ['link'], share: ['scope', 'traceId'],
     removeEnvironment: ['scope', 'environmentId'], forget: ['scope', 'environmentId', 'live'],
@@ -79,6 +79,7 @@ function requestJSON(message, smoke) {
         if (key in body && !guid(body[key])) return
     const emptyId = '00000000-0000-0000-0000-000000000000'
     if (body.scope === emptyId || body.environmentId === emptyId) return
+    if (['confirm', 'cancel'].includes(action) && (!guid(body.reviewId) || body.reviewId === emptyId)) return
     if (action === 'detail' && !['messageblock', 'exceptiondetails'].includes(body.field)) return
     if (action === 'connect') {
         if (!methods.has(body.method) || body.live !== true || typeof body.remember !== 'boolean') return

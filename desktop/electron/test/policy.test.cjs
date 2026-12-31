@@ -137,6 +137,16 @@ test('connection cancellation takes no target and masking can only downgrade a s
     assert.equal(send('detail', {scope, traceId, snapshotId: scope, field: 'messageblock', unmasked: true}), undefined)
 })
 
+test('link decisions require the specific review ID, never a replacement trace', () => {
+    for (const action of ['confirm', 'cancel']) {
+        assert.ok(send(action, {reviewId: scope}))
+        assert.equal(send(action), undefined)
+        assert.equal(send(action, {reviewId: 'not-a-guid'}), undefined)
+        assert.equal(send(action, {reviewId: '00000000-0000-0000-0000-000000000000'}), undefined)
+        assert.equal(send(action, {reviewId: scope, traceId}), undefined)
+    }
+})
+
 test('trace requests remain bounded and scoped', () => {
     const search = {scope, typeName: 'Task', mode: 0, classify: true, minDepth: 1, minDurationMs: 0}
     assert.deepEqual(JSON.parse(send('search', search)).body, search)

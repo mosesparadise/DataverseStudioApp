@@ -1,4 +1,4 @@
-import {useId, useLayoutEffect, useRef, useState} from 'react'
+import {type ReactNode, useId, useLayoutEffect, useRef, useState} from 'react'
 import {Btn, Dialog, Notice, Tool} from '../../src/Studio.Client/src/Controls'
 import {Icon, Logo, type SymbolName} from '../../src/Studio.Client/src/Icon'
 import {invoke, type Commit, type Connection, type DesktopState, type DesktopWorkspace, type SavedEnvironment, type SetupMethod} from './host'
@@ -404,6 +404,7 @@ function TraceMark() {
 }
 
 export function Landing(props: Props & {
+    waitingNotice?: ReactNode
     account: () => void; theme: boolean; toggle: () => void; issue: string; failed: (e: Error) => void
 }) {
     const {state, busy, account, theme, toggle, issue, failed} = props
@@ -431,6 +432,7 @@ export function Landing(props: Props & {
             <div>
                 <div className="eyebrow">DESKTOP · <span data-test="candidate">{state.candidate}</span></div>
                 <h1>{hasSaved ? 'Choose an environment' : ready ? 'Connect to ' + environment(state) : 'Connect to Dataverse'}</h1>
+                {props.waitingNotice}
                 {hasSaved ? <p>Select a saved connection or add a new environment.</p> : ready ? <p>Verify your identity to open Trace Explorer. Studio starts with trace metadata from the last 24 hours.</p>
                     : state.configLocked ? <Notice danger>Review your Dataverse launch settings. The environment configuration is incomplete or invalid.</Notice>
                     : <p data-test="setup">Sign in with Microsoft to choose an environment. You can also use a service principal

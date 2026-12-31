@@ -126,6 +126,7 @@ async function mount(t, host = makeHost()) {
     })
     await page.addInitScript(() => {
         let receive
+        window.activateStudioLink = link => receive({data: {event: 'link', link}})
         window.studioDesktop = {
             addEventListener(type, listener) { if (type === 'message') receive = listener },
             async postMessage(request) { receive({data: await window.handleTestRequest(request)}) }
@@ -136,6 +137,95 @@ async function mount(t, host = makeHost()) {
 }
 
 const button = (root, name) => root.getByRole('button', {name, exact: typeof name === 'string'})
+
+const activate = (page, traceId) => page.evaluate(link => window.activateStudioLink(link),
+    'dsv-wpf://trace/' + 'a'.repeat(64) + '/live/' + traceId)
+
+test('an activation during identity change cannot keep the former unmasked account on screen', async t => {
+    const host = makeHost({unmasked: true}), handle = host.handle
+    const started = Promise.withResolvers(), release = Promise.withResolvers()
+    let previous, switched, resolvedWith
+    host.handle = async req => {
+        if (req.action === 'connect') {
+            if (!previous) return previous = handle(req)
+            started.resolve()
+            await release.promise
+            switched = handle(req)
+            switched.workspaces[0].capabilities.unmasked = false
+            return switched
+        }
+        if (req.action === 'resolve') {
+            resolvedWith = switched || previous
+            return {...resolvedWith, linkError: 'Not available in this environment.'}
+        }
+        return handle(req)
+    }
+    const {page, errors} = await mount(t, host)
+    await button(page, 'Sign in to Renderer test').click()
+    const inspector = page.getByRole('region', {name: 'Selected execution details'})
+    await button(page, 'CheckLine').click()
+    await button(inspector, 'Trace messages').click()
+    await inspector.getByRole('region', {name: 'Unmasked trace messages'}).waitFor()
+    await button(page, 'Connect an identity').click()
+    await button(page.getByRole('dialog', {name: 'Connect an identity'}), 'Connect').click()
+    await started.promise
+    await activate(page, child.id)
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    release.resolve()
+    const dialog = page.getByRole('dialog', {name: 'Link unavailable'})
+    await dialog.waitFor()
+    assert.equal(resolvedWith, switched)
+    await button(dialog, 'Close').click()
+    await page.locator('header.d-topbar').getByText('Masked details', {exact: true}).waitFor()
+    const body = await page.locator('body').textContent()
+    assert.ok(body.includes(switched.workspaces[0].account))
+    assert.ok(!body.includes(previous.workspaces[0].account))
+    assert.ok(!body.includes('sensitive-fixture@example.test'))
+    assert.deepEqual(errors, [])
+})
+
+test('cold requests wait for sign-in and subsequent activations each require their own review', async t => {
+    const host = makeHost(), handle = host.handle
+    let row, reviewId, connected
+    const decisions = []
+    const review = () => ({...connected, pendingLink: {
+        name: 'Renderer test', account: connected.workspaces[0].account, traceId: row, reviewId
+    }})
+    host.handle = req => {
+        if (req.action === 'resolve') {
+            assert.equal(row, undefined)
+            row = req.body.link.split('/').at(-1)
+            reviewId = row === root.id ? id(701) : id(702)
+            return connected ? review() : {...handle({action: 'session'}), waitingLinkId: id(700)}
+        }
+        if (req.action === 'connect') {
+            connected = handle(req)
+            return review()
+        }
+        if (req.action === 'cancel' || req.action === 'confirm') {
+            assert.deepEqual(req.body, {reviewId})
+            decisions.push([req.action, row])
+            row = undefined
+            return connected
+        }
+        return handle(req)
+    }
+    const {page, calls, errors} = await mount(t, host)
+    await button(page, 'Sign in to Renderer test').waitFor()
+    await activate(page, root.id)
+    await button(page, 'Dismiss link').waitFor()
+    assert.ok(!calls.some(c => ['connect', 'open', 'detail'].includes(c.action)))
+    await button(page, 'Sign in to Renderer test').click()
+    const dialog = page.getByRole('dialog', {name: 'Review investigation'})
+    await dialog.getByText(root.id, {exact: true}).waitFor()
+    await activate(page, child.id)
+    await button(dialog, 'Cancel').click()
+    await dialog.getByText(child.id, {exact: true}).waitFor()
+    await button(dialog, 'Open investigation').click()
+    await dialog.waitFor({state:'hidden'})
+    assert.deepEqual(decisions, [['cancel', root.id], ['confirm', child.id]])
+    assert.deepEqual(errors, [])
+})
 
 // A native setup dialog returns only its verified state. The renderer never sees the pasted input.
 function setupHost({locked = false, choices = []} = {}) {

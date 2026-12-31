@@ -564,8 +564,8 @@ public sealed partial class DesktopSessionTests
         var link = (await f.Call("share", new { scope, traceId = Child })).GetString();
         Assert.DoesNotContain("private-input", link);
         Assert.DoesNotContain("unmasked", link, StringComparison.OrdinalIgnoreCase);
-        await f.Call("resolve", new { link });
-        var reopened = await f.Call("confirm");
+        var review = await f.Call("resolve", new { link });
+        var reopened = await f.Call("confirm", new { reviewId = ReviewId(review) });
         Assert.False(reopened.GetProperty("workspaces")[0].GetProperty("capabilities").GetProperty("unmasked").GetBoolean());
         await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot));
     }
@@ -694,6 +694,87 @@ public sealed partial class DesktopSessionTests
         await Assert.ThrowsAsync<DesktopError>(() => f.Open(scope));
     }
 
+    private static Guid ReviewId(JsonElement state) =>
+        state.GetProperty("pendingLink").GetProperty("reviewId").GetGuid();
+
+    [Theory]
+    [InlineData("WPF")]
+    [InlineData("Avalonia")]
+    [InlineData("Electron")]
+    public async Task ColdLinkWaitsForAnExplicitMatchingConnectionAndFreshApproval(string candidate)
+    {
+        using var sender = Catalog(candidate);
+        var scope = await sender.Connect();
+        await sender.Open(scope);
+        var link = (await sender.Call("share", new { scope, traceId = Child })).GetString();
+        using var recipient = Catalog(candidate);
+        var cold = await recipient.Call("resolve", new { link });
+        var waiting = cold.GetProperty("waitingLinkId").GetGuid();
+        AssertEmpty(cold);
+        Assert.Equal(0, recipient.Identity.Prompts);
+        Assert.DoesNotContain(Child.ToString(), cold.GetRawText());
+        await Assert.ThrowsAsync<DesktopError>(() => recipient.Call("confirm", new { reviewId = waiting }));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => recipient.Setup());
+        var wrong = await Switch(recipient, Application.Id);
+        Assert.Equal(waiting, wrong.GetProperty("waitingLinkId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, wrong.GetProperty("pendingLink").ValueKind);
+        var matching = await Switch(recipient, Personal.Id, wrong.GetProperty("active").GetGuid());
+        Assert.Equal(JsonValueKind.Null, matching.GetProperty("waitingLinkId").ValueKind);
+        Assert.Equal(Child, matching.GetProperty("pendingLink").GetProperty("traceId").GetGuid());
+        var reviewId = ReviewId(matching);
+        Assert.NotEqual(waiting, reviewId);
+        await Assert.ThrowsAsync<DesktopError>(() => recipient.Call("cancel", new { reviewId = waiting }));
+        Assert.Empty(recipient.Api.Requests);
+        var result = await recipient.Call("confirm", new { reviewId });
+        Assert.Equal(Child, result.GetProperty("reopenTraceId").GetGuid());
+        await Assert.ThrowsAsync<DesktopError>(() => recipient.Call("confirm", new { reviewId }));
+        Assert.Empty(recipient.Api.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DismissalAndSignOutForgetAColdLink(bool cancel)
+    {
+        using var sender = new Fixture();
+        var scope = await sender.Connect();
+        await sender.Open(scope);
+        var link = (await sender.Call("share", new { scope, traceId = Child })).GetString();
+        using var recipient = new Fixture();
+        var cold = await recipient.Call("resolve", new { link });
+        var reviewId = cold.GetProperty("waitingLinkId").GetGuid();
+        if (cancel) await recipient.Call("cancel", new { reviewId });
+        else await recipient.Call("signout");
+        await recipient.Connect();
+        var state = await recipient.Call("session");
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("pendingLink").ValueKind);
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("waitingLinkId").ValueKind);
+    }
+
+    [Fact]
+    public async Task ASecondActivationOrStaleDecisionCannotChangeTheReviewedExecution()
+    {
+        using var f = new Fixture();
+        var scope = await f.Connect();
+        await f.Open(scope);
+        var first = (await f.Call("share", new { scope, traceId = Parent })).GetString();
+        var second = (await f.Call("share", new { scope, traceId = Child })).GetString();
+        var review = await f.Call("resolve", new { link = first });
+        var reviewId = ReviewId(review);
+        Assert.Equal(Parent, review.GetProperty("pendingLink").GetProperty("traceId").GetGuid());
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("resolve", new { link = second }));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("confirm"));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("confirm", new { reviewId, traceId = Child }));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("cancel", new { reviewId = Guid.NewGuid() }));
+        Assert.Equal(reviewId, ReviewId(await f.Call("session")));
+        await f.Call("cancel", new { reviewId });
+        var next = ReviewId(await f.Call("resolve", new { link = second }));
+        Assert.NotEqual(reviewId, next);
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("confirm", new { reviewId }));
+        var opened = await f.Call("confirm", new { reviewId = next });
+        Assert.Equal(Child, opened.GetProperty("reopenTraceId").GetGuid());
+    }
+
     [Fact]
     public async Task LinkNeedsExplicitReviewAndAFreshReadUnderNewScope()
     {
@@ -711,10 +792,10 @@ public sealed partial class DesktopSessionTests
         var review = await f.Call("resolve", new {link});
         Assert.Equal("Test reader", review.GetProperty("pendingLink").GetProperty("account").GetString());
         Assert.Equal(JsonValueKind.Null, review.GetProperty("reopenTraceId").ValueKind);
-        await f.Call("cancel");
+        await f.Call("cancel", new { reviewId = ReviewId(review) });
         await Assert.ThrowsAsync<DesktopError>(() => f.Call("confirm"));
-        await f.Call("resolve", new {link});
-        var confirmed = await f.Call("confirm");
+        var retry = await f.Call("resolve", new {link});
+        var confirmed = await f.Call("confirm", new { reviewId = ReviewId(retry) });
         var next = confirmed.GetProperty("active").GetGuid();
         Assert.NotEqual(scope, next);
         Assert.Equal(Child, confirmed.GetProperty("reopenTraceId").GetGuid());

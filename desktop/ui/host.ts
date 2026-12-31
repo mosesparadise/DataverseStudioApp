@@ -33,7 +33,8 @@ export type DesktopState = {
     remembered: boolean
     active: string | null
     workspaces: DesktopWorkspace[]
-    pendingLink?: {name: string; account: string} | null
+    waitingLinkId?: string | null
+    pendingLink?: {reviewId: string; traceId: string; name: string; account: string} | null
     linkError?: string | null
     sessionWarning?: string | null
     reopenTraceId?: string
@@ -46,8 +47,8 @@ export type Commands = {
     removeEnvironment: {scope?: string; environmentId?: string}
     forget: {live: true; scope?: string; environmentId?: string}
     resolve: {link: string}
-    confirm: {}
-    cancel: {}
+    confirm: {reviewId: string}
+    cancel: {reviewId: string}
     signout: {}
 }
 export type Commit = <K extends keyof Commands>(action: K, body: Commands[K]) => Promise<DesktopState>
