@@ -1,0 +1,121 @@
+body { container: studio / inline-size; --scale: 1 }
+body .app-shell { min-height: calc(100dvh / var(--scale)) }
+body .reader-dialog { max-width: calc(100vw / var(--scale)); max-height: calc(100dvh / var(--scale)) }
+body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc(90dvh / var(--scale)) }
+.d-landing, .d-landing .welcome-panel { min-height: calc(100dvh / var(--scale)) }
+.d-landing .welcome-brand {
+    min-width: 0; gap: 36px; padding: clamp(36px, 5.5vw, 92px);
+    background: radial-gradient(90% 75% at 88% 38%, #22595480, transparent), #162830
+}
+.d-landing .brand { color: #fff; justify-content: start }
+.d-landing .brand > span { display: block }
+.d-landing .welcome-brand h2 { max-width: 12em; font-size: clamp(32px, 3.35vw, 54px) }
+.d-landing .welcome-brand p { max-width: 32em; font-size: clamp(15px, 1.32vw, 19px) }
+.d-landing .welcome-panel { padding: 64px clamp(30px, 5.5vw, 80px); min-width: 0; overflow-wrap: anywhere }
+.d-landing .welcome-panel > div { min-width: 0 }
+.d-landing .welcome-panel .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: 1.5px }
+.d-landing .welcome-panel .live-notice { margin: 16px 0 0 }
+.d-trace-mark { width: min(100%, 430px); margin-bottom: clamp(24px, 5vh, 60px) }
+.d-options { display: grid; gap: 10px; margin-top: 26px }
+.d-options .btn { white-space: normal; font-size: 14px; min-height: 45px; height: auto; margin: 0 }
+.d-options .primary { margin: 0; height: auto }
+.d-setup .setup-guide { margin: 22px 0 }
+.d-setup .setup-guide li { margin-bottom: 15px }
+.d-setup details { border-block: 1px solid var(--border); padding: 12px 0; font-size: 14px }
+.d-setup summary { cursor: pointer; color: var(--accent); font-weight: 600 }
+.d-setup details code { display: block; padding: 10px; background: var(--surface-alt); font-size: 12px; border-radius: 6px }
+.d-setup details p { font-size: 13px; margin: 10px 0 }
+.d-setup details strong { font: 12px var(--mono); color: var(--strong) }
+.d-target { display: flex; align-items: center; gap: 12px; background: var(--surface-alt); border-radius: 8px; padding: 14px }
+.d-target svg { color: var(--accent) }
+.d-target small { display: block; margin-top: 3px; color: var(--secondary); font-size: 12px }
+.d-background { display: none }
+.d-topbar { padding: 0 25px; gap: 12px; height: auto; min-height: 63px }
+.d-tools, .d-tabs, .d-tabs button, .d-controls, .d-link, .d-status, .d-status span {
+    display: flex; align-items: center; gap: 8px; min-width: 0
+}
+.d-tools { flex-wrap: wrap; padding-block: 8px; justify-content: flex-end }
+.d-tools .badge { font-size: 11px; padding: 5px 8px }
+.d-tools .status-unknown { color: var(--secondary) }
+.d-tools .d-account { max-width: 190px; padding-inline: 10px; height: 34px; font-weight: 500 }
+.d-tools .d-account span, .d-tabs button span, .d-list-row > span, .sidebar .profile > span:nth-child(2) {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0
+}
+.d-tabs { gap: 3px; align-self: stretch; overflow-x: auto }
+.d-tabs button {
+    position: relative; align-self: stretch; text-align: left; padding: 8px 13px; color: var(--secondary);
+    outline-offset: -3px; min-width: 98px; font-size: 13px; font-weight: 600
+}
+.d-tabs button small { display: block; font-size: 12px; font-weight: 400; color: var(--secondary); overflow: hidden; text-overflow: ellipsis }
+.sidebar .workspace-switch > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.d-tabs button:hover { background: var(--surface-alt) }
+.d-tabs button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft) }
+.d-tabs button[aria-pressed=true]::after {
+    content: ''; position: absolute; height: 3px; background: var(--accent); inset: auto 0 0
+}
+.d-controls { flex-wrap: wrap; margin: 15px 0 22px }
+.empty-state .d-controls { justify-content: center }
+.d-form { display: grid; gap: 15px; align-content: start; grid-template-columns: minmax(0, 1fr) }
+.d-form .live-check, .d-form .live-notice { margin: 0 }
+.d-form .btn { justify-self: start }
+.d-link { margin-top: 14px }
+.d-link input {
+    flex: 1; min-width: 0; background: var(--surface-alt); border: 1px solid var(--border);
+    padding: 12px; border-radius: 6px; color: var(--text); font: 12px var(--mono)
+}
+.d-status {
+    justify-content: space-between; padding: 12px 28px; border-top: 1px solid var(--border);
+    background: var(--surface); color: var(--secondary); font-size: 11px; flex-wrap: wrap
+}
+.modal.live-dialog:has(.d-executions) { width: min(1000px, 95vw) }
+.d-executions p { margin-block: 9px; font-size: 12px }
+.d-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 16px }
+.d-list, .d-summary { border: 1px solid var(--border); border-radius: 8px; overflow: auto; height: min(48vh, 510px) }
+.d-list-row {
+    width: 100%; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 49px 61px; gap: 6px;
+    padding: 10px 12px; text-align: left; font-size: 12px; border-bottom: 1px solid var(--border);
+    outline-offset: -3px
+}
+.d-list-head {
+    background: var(--surface-alt); font-weight: 600; color: var(--secondary); position: sticky; top: 0; z-index: 1
+}
+.d-list[role=listbox]:focus-visible { outline: 2px solid var(--accent) }
+.d-list-row[role=option] { position: absolute; left: 0; cursor: pointer }
+.d-list-row[role=option]:hover { background: var(--surface-alt) }
+.d-list-row[aria-selected=true] { color: var(--accent); background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent) }
+.d-list p { padding-inline: 12px }
+.d-summary { padding: 16px; overflow-wrap: anywhere; background: var(--surface-alt) }
+.d-summary .live-facts > div { grid-template-columns: 72px 1fr; font-size: 12px }
+.sidebar .nav-caption { color: #a3b6be }
+.main-content .heading-actions { flex-wrap: wrap }
+@media (max-width: 1250px) {
+    .d-tools .d-account span, .d-tools .d-account .icon:last-child { display: none }
+    .d-topbar { padding-inline: 15px }
+    .d-tabs button { padding-inline: 8px }
+}
+@media (max-width: 910px) {
+    .page-heading { align-items: start; flex-wrap: wrap; gap: 12px }
+    .main-content .heading-actions { padding-top: 0 }
+    .d-topbar { flex-wrap: wrap; align-items: center; gap: 0 }
+    .d-tabs { flex: 1 }
+    .d-tools { width: 100%; justify-content: flex-start; flex-direction: row }
+    .d-columns { grid-template-columns: minmax(0, 1fr) }
+    .d-list { height: 32vh }
+    .d-summary { height: auto }
+}
+@media (max-width: 740px) {
+    .d-landing .welcome-brand { padding: 14px 20px }
+    .d-landing .welcome-panel { padding: 30px 22px; min-height: 0 }
+}
+@media (max-width: 600px) {
+    .d-topbar { padding: 0 10px }
+    .d-topbar .d-tools { gap: 4px }
+    .d-tools .d-account { padding-inline: 6px }
+    .d-tabs { margin-left: 8px }
+    .d-tabs button { min-width: 96px; flex: 1; gap: 5px }
+    .d-list-row { grid-template-columns: minmax(0, 1fr) 42px 55px; padding-inline: 7px }
+    .d-list-row > span:nth-child(2) { display: none }
+    .d-status { padding: 10px 13px }
+    .d-tools .icon-btn[aria-label^="Open link"] { display: none }
+    .main-content .heading-actions .btn { padding-inline: 8px }
+}

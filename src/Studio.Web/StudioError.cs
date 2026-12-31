@@ -23,7 +23,8 @@ internal sealed class StudioError(int status, string code, string message, int? 
         OperationCanceledException => new(504, "timeout", "The request timed out. Try a smaller query."),
         DataverseException ex => new(ex.StatusCode, ex.Code, ex.Code switch
         {
-            "invalid_query" or "invalid_field" => "Check the filters, identifiers and time range (up to 24 hours).",
+            "invalid_query" => $"Check the filters and identifiers. Choose a time range of up to {DataverseClient.MaxSearchDays} days.",
+            "invalid_field" => "Select a trace message or exception to view.",
             "unauthorized" => "Reconnect with your customer account to continue.",
             "forbidden" => "Check environment membership and read access to Plug-in Trace Log.",
             "not_found" => "The requested record is no longer available.",

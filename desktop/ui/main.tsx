@@ -1,0 +1,307 @@
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {Btn, Copy, Dialog, Empty, Facts, Heading, Notice, Tool} from '../../src/Studio.Client/src/Controls'
+import {Icon, Logo, type SymbolName} from '../../src/Studio.Client/src/Icon'
+import type {Page, TraceApi} from '../../src/Studio.Client/src/contracts'
+import {Workspace} from '../../src/Studio.Client/src/Workspace'
+import {accessNote, ConnectionDialog, Landing, level} from './Access'
+import {LoadedRows} from './LoadedRows'
+import {invoke, listen, type Commit, type DesktopState, type DesktopWorkspace} from './host'
+import {smoke} from './smoke'
+import '../../src/Studio.Client/src/styles/base.css'
+import '../../src/Studio.Client/src/styles/environments.css'
+import '../../src/Studio.Client/src/styles/studio.css'
+import '../../src/Studio.Client/src/styles/workspace.css'
+import '../../src/Studio.Client/src/styles/live.css'
+import '../../src/Studio.Client/src/styles/applications.css'
+import './desktop.css'
+
+const pages: [Page, SymbolName][] = [
+    ['Overview', 'grid'], ['Trace Explorer', 'activity'], ['Analytics', 'chart'], ['Compare', 'layers'],
+    ['Investigations', 'bookmark'], ['Saved views', 'folder'], ['Environments', 'database'], ['Settings', 'settings']
+]
+type Target = {trace: string; revision: number}
+const identity = (w: DesktopWorkspace) => w.method === 'direct' ? 'Service principal' : 'Microsoft account'
+
+function InvestigationTab({w, target, page, go, share}: {
+    w: DesktopWorkspace; target?: Target; page: Page; go: (page: Page) => void; share: (id: string) => void
+}) {
+    const api = useCallback<TraceApi>((action, body, signal) =>
+        invoke(action, {...body, scope: w.scope}, signal), [w.scope])
+    return <Workspace active={w} page={page} go={go} api={api} autoLoad initialWindow="1440"
+        initialTraceId={target?.trace} share={share}
+        actions={(rows, investigate) => <LoadedRows rows={rows} investigate={investigate}/>}/>
+}
+
+function validate(state: DesktopState) {
+    if (state.workspaces.some(w => !w.live) ||
+        (state.active == null ? state.workspaces.length : !state.workspaces.some(w => w.scope === state.active)))
+        throw new Error('The desktop session changed. Restart Studio to reconnect.')
+    return state
+}
+
+function Studio({initial}: {initial: DesktopState}) {
+    const [state, update] = useState(initial)
+    const [visited, visit] = useState(new Set(initial.active ? [initial.active] : []))
+    const [targets, setTargets] = useState<Record<string, Target>>({})
+    const [pagesByTab, setPages] = useState<Record<string, Page>>({})
+    const [mobile, menu] = useState(false)
+    const [busy, wait] = useState(false)
+    const [issue, warn] = useState('')
+    const [dark, setDark] = useState(() => localStorage.getItem('desktop.theme') === 'dark')
+    const [zoom, resize] = useState(100)
+    const [overlay, show] = useState<'connect' | 'share' | 'open'>()
+    const [link, type] = useState('')
+    const seq = useRef(0)
+    const active = state.workspaces.find(w => w.scope === state.active)
+    const page = (active && pagesByTab[active.scope]) || 'Trace Explorer'
+    const go = useCallback((p: Page) => {
+        menu(false)
+        const scope = state.active
+        if (scope) setPages(current => ({...current, [scope]: p}))
+        window.scrollTo(0, 0)
+    }, [state.active])
+    const close = useCallback(() => {show(undefined); type('')}, [])
+    const commit = useCallback<Commit>(async (action, body) => {
+        const request = ++seq.current
+        wait(true)
+        warn('')
+        try {
+            const next = validate(await invoke<DesktopState>(action, body))
+            if (request !== seq.current) throw new Error('The active workspace changed. Try again.')
+            update(next)
+            const scopes = new Set(next.workspaces.map(w => w.scope))
+            const scope = next.active
+            visit(old => new Set(scope ? [...old, scope].filter(key => scopes.has(key)) : []))
+            setPages(old => {
+                const pages = Object.fromEntries(Object.entries(old).filter(([key]) => scopes.has(key)))
+                if (scope && (action === 'confirm' || action === 'connect')) pages[scope] = 'Trace Explorer'
+                return pages
+            })
+            setTargets(old => {
+                const targets = Object.fromEntries(Object.entries(old).filter(([key]) => scopes.has(key)))
+                if (scope && action === 'confirm' && next.reopenTraceId)
+                    targets[scope] = {trace: next.reopenTraceId, revision: request}
+                return targets
+            })
+            close()
+            menu(false)
+            if (action !== 'session' || !scope) window.scrollTo(0, 0)
+            if (action === 'session' && !scope) warn('Your session ended. Reconnect to read traces again.')
+            return next
+        } finally {
+            if (request === seq.current) wait(false)
+        }
+    }, [close])
+    const failed = useCallback((e: Error) => warn(e.message), [])
+    const openLink = useCallback((value: string) => {
+        close()
+        menu(false)
+        void commit('resolve', {link: value.trim()}).catch(failed)
+    }, [close, commit, failed])
+    function select(w: DesktopWorkspace) {
+        if (w.scope === state.active) go('Trace Explorer')
+        else void commit('select', {scope: w.scope}).catch(failed)
+    }
+    function share(id: string) {
+        if (!active) return
+        const revision = seq.current
+        void invoke<string>('share', {scope: active.scope, traceId: id}).then(value => {
+            if (revision !== seq.current) return
+            type(value)
+            show('share')
+        }, failed)
+    }
+    useEffect(() => {
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        localStorage.setItem('desktop.theme', dark ? 'dark' : 'light')
+    }, [dark])
+    useLayoutEffect(() => {
+        document.body.style.zoom = String(zoom / 100)
+        document.body.style.setProperty('--scale', String(zoom / 100))
+    }, [zoom])
+    useEffect(() => {
+        document.title = 'Dataverse Studio · ' + initial.candidate
+        const stop = listen(event => {
+            if (event.event === 'link') openLink(event.link)
+            if (event.event === 'refresh') void commit('session', {}).catch(failed)
+        })
+        const frame = requestAnimationFrame(() => {
+            void invoke('ready').then(() => {
+                if (initial.automation) return smoke(initial)
+            }).catch(failed)
+        })
+        return () => {stop(); cancelAnimationFrame(frame)}
+    }, [initial, openLink, commit, failed])
+    useEffect(() => {
+        function keys(e: KeyboardEvent) {
+            if (e.ctrlKey && ['=', '+', '-', '0'].includes(e.key)) {
+                e.preventDefault()
+                resize(z => e.key === '0' ? 100 : Math.min(200, Math.max(100, z + (e.key === '-' ? -25 : 25))))
+                return
+            }
+            if (!active || document.querySelector('dialog[open]')) return
+            if (e.key === 'Escape') menu(false)
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault()
+                type('')
+                show('open')
+            }
+            if (e.key === '/' && !(e.target as HTMLElement).matches('input,select,textarea')) {
+                e.preventDefault()
+                document.querySelector<HTMLInputElement>('.d-active #trace-search')?.focus()
+            }
+        }
+        window.addEventListener('keydown', keys)
+        return () => window.removeEventListener('keydown', keys)
+    }, [active])
+    function nav([p, icon]: [Page, SymbolName]) {
+        const chosen = page === p
+        return <button key={p} className={'nav-item' + (chosen ? ' active' : '')}
+            title={p} aria-label={p} aria-current={chosen ? 'page' : undefined}
+            onClick={() => go(p)}><Icon name={icon} size={18}/><span>{p}</span></button>
+    }
+    const account = () => {menu(false); show('connect')}
+    const signout = () => void commit('signout', {}).catch(failed)
+    const currentLink = state.pendingLink
+    const toggle = () => setDark(!dark)
+    return <>
+        {!active ? <Landing state={state} commit={commit} busy={busy} issue={issue} failed={failed}
+            theme={dark} toggle={toggle} account={account}/> : <>
+            <aside className={'sidebar' + (mobile ? ' open' : '')} aria-label="Main navigation">
+                <Logo/>
+                <button className="workspace-switch" onClick={() => go('Environments')} title={active.url}>
+                    <span className="workspace-avatar">{active.name.slice(0, 1)}</span>
+                    <span>{active.name}<small>{level(active)}</small></span><Icon name="down" size={14}/>
+                </button>
+                <div className="nav-caption">OBSERVABILITY</div>
+                <nav>{pages.slice(0, 4).map(nav)}</nav>
+                <div className="nav-caption workspace-caption">WORKSPACE</div>
+                <nav>{pages.slice(4, 7).map(nav)}
+                    <button className="nav-item" title="Open investigation link" aria-label="Open investigation link"
+                        onClick={() => {menu(false); type(''); show('open')}}>
+                        <Icon name="link"/><span>Open link</span>
+                    </button>
+                    {nav(pages[7])}
+                </nav>
+                <div className="sidebar-bottom">
+                    <button className="profile" title="Connect an identity" onClick={account} disabled={busy}>
+                        <span className="avatar">{(active.account || 'DS').slice(0, 2).toUpperCase()}</span>
+                        <span>{active.account || 'Connect'}<small>{identity(active)}</small></span><Icon name="down" size={14}/>
+                    </button>
+                </div>
+            </aside>
+            {mobile && <button className="side-overlay" aria-label="Close menu" onClick={() => menu(false)}/>}
+            <div className="app-shell">
+                <header className="topbar d-topbar">
+                    <Tool icon="menu" label="Toggle navigation" onClick={() => menu(!mobile)}/>
+                    <div className="d-tabs" role="group" aria-label="Open workspaces">
+                        {state.workspaces.map(w => <button key={w.id} aria-pressed={w.scope === state.active} disabled={busy}
+                            title={w.url + ' · ' + w.account} onClick={() => select(w)}>
+                            <Icon name="database" size={15}/>
+                            <span>{w.name}<small>{w.account}</small></span>
+                        </button>)}
+                    </div>
+                    <div className="d-tools">
+                        <span className="badge status-completed"><span className="dot"/>Live · Read-only</span>
+                        <span className="badge status-unknown" title={accessNote(active)}>
+                            <Icon name="shield" size={13}/>{level(active)}</span>
+                        <Tool icon="link" label="Open link (Ctrl K)" onClick={() => {type(''); show('open')}}/>
+                        <Tool icon={dark ? 'sun' : 'moon'} label="Toggle colour theme" onClick={toggle}/>
+                        <Btn icon="shield" className="d-account" aria-label="Connect an identity" onClick={account} disabled={busy}>
+                            <span>Switch identity</span><Icon name="down" size={13}/>
+                        </Btn>
+                        <Btn className="d-signout" disabled={busy} onClick={signout}>Sign out</Btn>
+                    </div>
+                </header>
+                <main className="main-content">
+                    {issue && <Notice danger>{issue} <Btn kind="text-btn" onClick={() => warn('')}>Dismiss</Btn></Notice>}
+                    {state.workspaces.filter(w => visited.has(w.scope)).map(w => {
+                        const current = w.scope === state.active
+                        return <div key={w.id} className={current ? 'd-active' : 'd-background'} hidden={!current}>
+                            <InvestigationTab key={w.scope + (targets[w.scope]?.revision || '')}
+                                w={w} page={pagesByTab[w.scope] ?? 'Trace Explorer'} target={targets[w.scope]}
+                                share={share} go={go}/>
+                        </div>
+                    })}
+                    {page === 'Environments' && <>
+                        <Heading area="Workspace" title="Environments" description="Review the connected environment and identity.">
+                            <Btn kind="primary" icon="shield" onClick={account}>Connect an identity</Btn>
+                        </Heading>
+                        <div className="live-columns">{state.workspaces.map(w => <section className="surface live-box" key={w.id}>
+                            <div className="eyebrow">DATAVERSE · READ-ONLY</div>
+                            <h2>{w.name}</h2>
+                            <Facts items={[['URL', w.url], ['Account', w.account], ['Sign-in', identity(w)],
+                                ['Tenant ID', w.tenantId], ['Organization ID', w.organizationId], ['Access', level(w)]]}/>
+                            <Notice>{accessNote(w)}</Notice>
+                            <Btn icon="activity" disabled={busy} onClick={() => select(w)}>Open workspace</Btn>
+                        </section>)}</div>
+                    </>}
+                    {page === 'Settings' && <>
+                        <Heading area="Workspace" title="Settings" description={'Dataverse Studio · ' + state.candidate}/>
+                        <div className="live-columns">
+                            <section className="surface live-box d-form">
+                                <h2>Display</h2>
+                                <label className="live-check"><input type="checkbox" checked={dark}
+                                    onChange={toggle}/>Dark theme</label>
+                                <label className="live-input">Display zoom
+                                    <select value={zoom} onChange={e => resize(Number(e.target.value))}>
+                                        {[100, 125, 150, 175, 200].map(n => <option key={n} value={n}>{n}%</option>)}
+                                    </select>
+                                </label>
+                                <p>Press Ctrl + or Ctrl − to zoom. Ctrl 0 restores 100%.</p>
+                            </section>
+                            <section className="surface live-box">
+                                <h2>Connection</h2>
+                                <Facts items={[['Environment', active.name], ['Account', active.account],
+                                    ['Access', level(active)], ['Application credential', state.remembered ? 'Saved on this device' : 'Not saved']]}/>
+                                <Notice>{accessNote(active)}</Notice>
+                                <div className="d-controls"><Btn icon="shield" disabled={busy} onClick={account}>Connect an identity</Btn>
+                                    <Btn disabled={busy} onClick={signout}>Sign out</Btn></div>
+                                <p>Signing out closes all workspaces. Saved application credentials stay on this device until you forget them.</p>
+                            </section>
+                        </div>
+                    </>}
+                </main>
+                <footer className="d-status"><span>Dataverse Studio · {state.candidate}</span>
+                    <span><Icon name="shield" size={13}/>{accessNote(active)}</span>
+                </footer>
+            </div>
+        </>}
+        {overlay === 'connect' && <ConnectionDialog state={state} active={active} commit={commit} busy={busy} close={close}/>}
+        {(overlay === 'share' || overlay === 'open') && <Dialog title={overlay === 'share' ?
+            'Share selected execution' : 'Open investigation link'} close={close}
+            footer={<><Btn onClick={close}>{overlay === 'share' ? 'Done' : 'Cancel'}</Btn>
+                {overlay === 'open' && <Btn kind="primary" disabled={!link.trim() || busy} onClick={() => openLink(link)}>Review link</Btn>}</>}>
+            <p>{overlay === 'share' ? 'The link contains identifiers only. Share it with someone authorized to read the same environment.' :
+                'Paste a Studio link. Review the environment and identity before opening the trace.'}</p>
+            <div className="d-link"><input aria-label="Investigation link" readOnly={overlay === 'share'}
+                spellCheck={false} autoComplete="off" value={link} maxLength={4096}
+                onKeyDown={e => {if (e.key === 'Enter' && overlay === 'open' && link.trim() && !busy) openLink(link)}}
+                onChange={e => type(e.target.value)} onFocus={e => e.target.select()}/>
+                {overlay === 'share' && <Copy label="Copy investigation link" value={link}/>}</div>
+        </Dialog>}
+        {(currentLink || state.linkError) && <Dialog title={currentLink ? 'Review investigation' : 'Link unavailable'}
+            close={() => void commit('cancel', {}).catch(failed)}
+            footer={<><Btn disabled={busy} onClick={() => void commit('cancel', {}).catch(failed)}>
+                {currentLink ? 'Cancel' : 'Close'}</Btn>
+                {currentLink && <Btn kind="primary" disabled={busy} onClick={() => void commit('confirm', {}).catch(failed)}>
+                    Open investigation</Btn>}</>}>
+            {currentLink ? <><p>Check the environment and account. Studio will read the execution again using your access.</p>
+                <Facts items={[['Environment', currentLink.name], ['Identity', currentLink.account]]}/></> :
+                <p>{state.linkError}</p>}
+            {issue && <Notice danger>{issue}</Notice>}
+        </Dialog>}
+    </>
+}
+
+const root = createRoot(document.getElementById('root')!)
+function boot() {
+    void invoke<DesktopState>('session').then(validate).then(initial => root.render(<Studio initial={initial}/>),
+        (e: Error) => root.render(<main className="live-boot">
+            <Empty icon="alert" title="Desktop session unavailable">
+                <p>{e.message}</p><Btn onClick={boot} icon="refresh">Retry</Btn>
+            </Empty>
+        </main>))
+}
+boot()

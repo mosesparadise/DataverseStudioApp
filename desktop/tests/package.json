@@ -1,0 +1,11 @@
+{
+  "name": "@dataverse-studio/desktop-renderer-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test renderer.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

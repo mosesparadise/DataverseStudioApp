@@ -42,6 +42,33 @@ test('time queries are bounded and exact IDs do not silently become time queries
     assert.throws(() => buildQuery({...defaultFilters, minDepth: '4', maxDepth: '2'}));
     assert.equal(isGuid('00000000-0000-0000-0000-000000000000'), false);
 });
+test('rolling day presets keep the exact instant and the other filters', () => {
+    const now = Date.parse('2026-08-01T17:23:01.420Z');
+    for (const days of [1, 3, 7, 30]) {
+        const result = buildQuery({...defaultFilters, window: String(days * 1440), classify: true, entity: 'contact'}, now);
+        assert.equal(result.path, 'search');
+        assert.deepEqual(result.body, {
+            from: new Date(now - days * 86400000).toISOString(), to: new Date(now).toISOString(), classify: true, entity: 'contact'
+        });
+    }
+});
+test('custom dates use inclusive local calendar days and reject invalid or unbounded ranges', () => {
+    const now = Date.parse('2026-12-05T12:00:00Z');
+    const custom = (fromDate, toDate) => buildQuery({...defaultFilters, window: 'custom', fromDate, toDate}, now).body;
+    for (const day of ['2026-03-08', '2026-11-01', '2026-03-29', '2026-10-25']) {
+        const start = new Date(day + 'T00:00:00'), next = new Date(start);
+        next.setDate(next.getDate() + 1);
+        assert.deepEqual(custom(day, day), {from: start.toISOString(), to: next.toISOString(), classify: false});
+    }
+    assert.equal(custom('2024-01-01','2024-12-31').to, new Date('2025-01-01T00:00:00').toISOString());
+    assert.throws(() => custom('2024-01-01','2025-01-01'), /366/);
+    assert.throws(() => custom('2026-02-29','2026-03-01'), /valid/);
+    assert.throws(() => custom('', ''), /valid/);
+    assert.throws(() => custom('2026-03-01','2026-02-28'), /on or after/);
+    assert.throws(() => custom('2027-01-01','2027-01-01'), /today/);
+    assert.deepEqual(buildQuery({...defaultFilters, window:'custom', kind:'requestId', query:id}, now).body,
+        {requestId:id, classify:false});
+});
 test('filter bounds match Dataverse depth, duration and execution mode', () => {
     for (const key of ['minDepth', 'maxDepth', 'minDurationMs']) {
         const query = value => buildQuery({...defaultFilters, [key]: value}).body;

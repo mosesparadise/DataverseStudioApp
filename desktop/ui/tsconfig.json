@@ -1,0 +1,11 @@
+{
+  "extends": "../../src/Studio.Client/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "react": ["../../src/Studio.Client/node_modules/@types/react"],
+      "react/*": ["../../src/Studio.Client/node_modules/@types/react/*"],
+      "react-dom/*": ["../../src/Studio.Client/node_modules/@types/react-dom/*"]
+    }
+  },
+  "include": ["./*.ts", "./*.tsx"]
+}

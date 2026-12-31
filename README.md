@@ -4,6 +4,12 @@
 
 Start from a clean checkout, verify the app without a Dataverse account, run focused tests and check a published package.
 
+## Windows desktop apps
+
+[Build, configure and run the desktop apps](desktop/README.md) · [Live desktop specification](specs/007-live-desktop/spec.md) · [Original Windows comparison](specs/006-desktop-host-comparison/results.md)
+
+WPF, Avalonia and Electron share the trace viewer and read-only Dataverse client. Each Windows x64 app starts disconnected. Configure a verified environment and sign in to investigate real correlations. Masked messages and exception details require an explicit local setting and Dataverse permission. Desktop CI checks and packages all three hosts separately from the web application.
+
 ## Live development application
 
 **[Run the application](docs/Live-Setup.md)** · [Live SDD specification](specs/004-live-workspace/spec.md) · [Implementation plan](specs/004-live-workspace/plan.md) · [Delivery record](specs/004-live-workspace/tasks.md)
