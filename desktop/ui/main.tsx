@@ -4,7 +4,7 @@ import {Btn, Copy, Dialog, Empty, Facts, Heading, Notice, Tool} from '../../src/
 import {Icon, Logo, type SymbolName} from '../../src/Studio.Client/src/Icon'
 import type {Page, TraceApi} from '../../src/Studio.Client/src/contracts'
 import {Workspace} from '../../src/Studio.Client/src/Workspace'
-import {accessNote, ConnectionDialog, Landing, level} from './Access'
+import {accessNote, ConnectionDialog, ConnectionStringAction, EnvironmentHint, Landing, level, RemoveEnvironment} from './Access'
 import {LoadedRows} from './LoadedRows'
 import {invoke, listen, type Commit, type DesktopState, type DesktopWorkspace} from './host'
 import {smoke} from './smoke'
@@ -225,8 +225,9 @@ function Studio({initial}: {initial: DesktopState}) {
                         </div>
                     })}
                     {page === 'Environments' && <>
-                        <Heading area="Workspace" title="Environments" description="Review the connected environment and identity.">
-                            <Btn kind="primary" icon="shield" onClick={account}>Connect an identity</Btn>
+                        <Heading area="Workspace" title="Environments" description="Review your identity or connect to a different environment.">
+                            <Btn icon="shield" onClick={account} disabled={busy}>Connect an identity</Btn>
+                            <ConnectionStringAction state={state} active={active} commit={commit} busy={busy} failed={failed} primary/>
                         </Heading>
                         <div className="live-columns">{state.workspaces.map(w => <section className="surface live-box" key={w.id}>
                             <div className="eyebrow">DATAVERSE · READ-ONLY</div>
@@ -236,6 +237,10 @@ function Studio({initial}: {initial: DesktopState}) {
                             <Notice>{accessNote(w)}</Notice>
                             <Btn icon="activity" disabled={busy} onClick={() => select(w)}>Open workspace</Btn>
                         </section>)}</div>
+                        <div className="d-controls d-environment-storage">
+                            <EnvironmentHint state={state}/>
+                            <RemoveEnvironment state={state} active={active} commit={commit} busy={busy}/>
+                        </div>
                     </>}
                     {page === 'Settings' && <>
                         <Heading area="Workspace" title="Settings" description={'Dataverse Studio · ' + state.candidate}/>

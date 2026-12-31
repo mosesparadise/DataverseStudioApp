@@ -7,6 +7,44 @@ namespace Studio.Desktop.Tests;
 public sealed class HostTests
 {
     [Theory]
+    [InlineData("WPF")]
+    [InlineData("Avalonia")]
+    [InlineData("Electron")]
+    public void OnlyExplicitLocalDebugSessionsUseTheTrialFolder(string candidate)
+    {
+        const string root = "test-root";
+        var interactive = Path.Combine(root, "DataverseStudio.Desktop", candidate, "interactive");
+        var smoke = Path.Combine(root, "DataverseStudio.Desktop", candidate, "smoke");
+        foreach (var option in new string?[] { null, "", "0", "true", "1 " })
+        {
+            Assert.False(DesktopHost.LocalTestEnabled(option));
+            Assert.Equal(interactive, DesktopHost.DataFolder(root, candidate, false, option));
+            Assert.Equal(smoke, DesktopHost.DataFolder(root, candidate, true, option));
+        }
+        Assert.Equal(smoke, DesktopHost.DataFolder(root, candidate, true, "1"));
+#if DEBUG
+        Assert.True(DesktopHost.LocalTestEnabled("1"));
+        Assert.Equal(Path.Combine(root, "DataverseStudio.Trial", candidate, "interactive"),
+            DesktopHost.DataFolder(root, candidate, false, "1"));
+#else
+        Assert.False(DesktopHost.LocalTestEnabled("1"));
+        Assert.Equal(interactive, DesktopHost.DataFolder(root, candidate, false, "1"));
+#endif
+    }
+
+    [Fact]
+    public void LocalTestActivationCannotBringUpTheRegularDesktopSession()
+    {
+        var channel = Guid.NewGuid();
+        using var normal = new Activation("WPF", [], "", channel);
+        using var trial = new Activation("WPF", [], "", channel, localTest: true);
+        using var smoke = new Activation("WPF", [], "smoke", channel);
+        Assert.True(normal.Primary);
+        Assert.True(trial.Primary);
+        Assert.True(smoke.Primary);
+    }
+
+    [Theory]
     [InlineData("WPF", "dsv-wpf", "trace")]
     [InlineData("Electron", "dsv-electron", "trace")]
     [InlineData("Avalonia", "dsv-avalonia", "trace")]

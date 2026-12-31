@@ -67,7 +67,7 @@ internal sealed class NativeSession : ApplicationContext
         ControlBox = false, FormBorderStyle = FormBorderStyle.FixedDialog,
         Controls = { new Label {
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-            Text = "Complete the sign-in request to return to Studio."
+            Text = "Complete the connection request to return to Studio."
         } }
     };
     private int? connecting;

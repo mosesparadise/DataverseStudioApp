@@ -45,7 +45,7 @@ internal static class IdentityPrompt
     }
 
     internal static DesktopCredential Application(IWin32Window window, DesktopProfile profile, string method,
-        bool remember, CredentialStore store, CancellationToken ct)
+        bool remember, CredentialStore? store, CancellationToken ct)
     {
         var target = $"Dataverse  ·  {profile.Origin.Host}\nApplication  {profile.ApplicationId:D}";
         var storage = remember ? "After verification, save this credential with Windows for this account. It will replace the previous saved credential."
@@ -56,7 +56,7 @@ internal static class IdentityPrompt
                 Ask(window, "Reconnect to Dataverse", target,
                     "Use the credential saved for this Windows account and verify the application again.", "Reconnect");
                 ct.ThrowIfCancellationRequested();
-                return store.Read();
+                return (store ?? throw new InvalidOperationException("Save the environment before reconnecting.")).Read();
             case "secret":
                 return DesktopCredential.Secret(Ask(window, "Client secret", target, storage, "Verify", 4096));
             case "installed":

@@ -1,6 +1,6 @@
 import type {Workspace} from '../../src/Studio.Client/src/contracts'
 
-export type Connection = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret' | 'reconnect'
+export type Connection = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret' | 'reconnect' | 'connectionString'
 export type DesktopWorkspace = Workspace & {
     live: true
 }
@@ -8,6 +8,10 @@ export type DesktopState = {
     candidate: 'WPF' | 'Avalonia' | 'Electron'
     automation: boolean
     environmentName?: string | null
+    savedEnvironment?: boolean
+    savedEnvironmentName?: string | null
+    configLocked?: boolean
+    temporaryEnvironment?: boolean
     liveConfigured: boolean
     canSignIn: boolean
     canUseApplication: boolean
@@ -22,6 +26,7 @@ export type Commands = {
     session: {}
     select: {scope: string}
     connect: {scope?: string; method: Connection; remember: boolean; live: true}
+    removeEnvironment: {scope?: string}
     forget: {live: true}
     resolve: {link: string}
     confirm: {}

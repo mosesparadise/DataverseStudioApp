@@ -85,6 +85,7 @@ internal sealed partial class DesktopSession
             {
                 if (!disposed && ReferenceEquals(tab, active) && tab.Scope == scope)
                 {
+                    identity.SignOut();
                     Clear();
                     Changed?.Invoke();
                 }

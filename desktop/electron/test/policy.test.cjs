@@ -80,6 +80,20 @@ test('connection metadata can request a native prompt without carrying credentia
     assert.equal(send('forget'), undefined)
 })
 
+test('only open the native setup dialog and never pass a connection string through IPC', () => {
+    const setup = {method: 'connectionString', live: true, remember: false}
+    assert.ok(send('connect', setup))
+    assert.ok(send('connect', {...setup, scope}))
+    for (const extra of [{connectionString: 'private'}, {clientSecret: 'private'}, {remember: true}, {tenant: scope}])
+        assert.equal(send('connect', {...setup, ...extra}), undefined)
+    assert.ok(send('removeEnvironment', {}))
+    assert.ok(send('removeEnvironment', {scope}))
+    assert.equal(send('removeEnvironment', {scope: 'bad'}), undefined)
+    assert.equal(send('removeEnvironment', {url: 'untrusted'}), undefined)
+    assert.equal(send('removeEnvironment', {}, true), undefined)
+    assert.equal(send('connect', setup, true), undefined)
+})
+
 test('trace requests remain bounded and scoped', () => {
     const search = {scope, typeName: 'Task', mode: 0, classify: true, minDepth: 1, minDurationMs: 0}
     assert.deepEqual(JSON.parse(send('search', search)).body, search)

@@ -1,5 +1,5 @@
 #Requires -Version 7.2
-# Per-Windows-user configuration for each desktop host. No credentials or permissions.
+# Local debug testing only. Release builds never load these trial settings.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Origin,
@@ -54,4 +54,4 @@ if ($PSBoundParameters.ContainsKey('DisplayName') -or $PSBoundParameters.Contain
     $data.AccessLevel = switch ($AccessLevel) { 'Detail' { 'Detail' } 'Classify' { 'Classify' } default { 'Metadata' } }
     Save-DesktopSettings $display ($data | ConvertTo-Json) $hasDisplay
 }
-Write-Output "$HostName configured for Microsoft sign-in. Restart the app to load the settings."
+Write-Output "$HostName test settings saved. Run a Debug build with STUDIO_DESKTOP_LOCAL_TEST=1."

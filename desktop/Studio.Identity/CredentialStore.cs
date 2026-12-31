@@ -12,10 +12,17 @@ internal sealed class CredentialStore
     internal string FilePath { get; }
     internal bool Exists => File.Exists(FilePath);
 
-    internal CredentialStore(string directory, string profile)
+    // One self-service environment per host. A deterministic slot allows recovery
+    // even when the associated public settings have been damaged or removed.
+    internal static string EnvironmentSlot(string directory) =>
+        Path.Combine(Path.GetFullPath(directory), "identity", "environment.bin");
+
+    internal CredentialStore(string directory, string profile, bool selfService = false)
     {
+        if (selfService) profile = "environment|" + profile;
         binding = SHA256.HashData(Encoding.UTF8.GetBytes($"Studio.Identity|v1|{profile}"));
-        FilePath = Path.Combine(Path.GetFullPath(directory), "identity", $"{Convert.ToHexString(binding)}.bin");
+        FilePath = selfService ? EnvironmentSlot(directory) :
+            Path.Combine(Path.GetFullPath(directory), "identity", $"{Convert.ToHexString(binding)}.bin");
     }
 
     internal void Forget()

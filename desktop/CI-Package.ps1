@@ -41,7 +41,15 @@ function Assert-StudioPayload([string] $Name, [string] $Folder) {
     }
     $deps = Get-Content -LiteralPath (Join-Path $runtime "$assembly.deps.json") -Raw | ConvertFrom-Json
     if ($deps.runtimeTarget.name -notlike '*/win-x64') { throw "$Name is not a Windows x64 publish." }
-    Assert-StudioLiveAssembly (Join-Path $runtime 'Studio.Desktop.dll')
+    $desktopAssembly = Join-Path $runtime 'Studio.Desktop.dll'
+    Assert-StudioLiveAssembly $desktopAssembly
+    # Debug-only configuration branches must not be reachable from the published host.
+    $bytes = [IO.File]::ReadAllBytes($desktopAssembly)
+    foreach ($alignment in 0,1) {
+        if ([Text.Encoding]::Unicode.GetString($bytes,$alignment,$bytes.Length-$alignment).Contains('DataverseStudio.Trial')) {
+            throw "Local test build cannot be packaged for distribution."
+        }
+    }
     if ((Get-StudioInventory (Join-Path $runtime 'wwwroot')) -cne $uiHash) {
         throw "$Name does not have the exact UI built from this checkout."
     }
@@ -65,7 +73,7 @@ function Invoke-StudioStartupCheck([string] $Name, [string] $Folder) {
         Write-Warning "$Name startup skipped. System WebView2 runtime unavailable."
         return
     }
-    $report = Join-Path $env:LOCALAPPDATA "DataverseStudio.Trial/$Name/smoke/result.json"
+    $report = Join-Path $env:LOCALAPPDATA "DataverseStudio.Desktop/$Name/smoke/result.json"
     $before = [IO.File]::GetLastWriteTimeUtc($report)
     $process = Start-Process -FilePath (Join-Path $Folder "Studio.$Name.exe") -WorkingDirectory $Folder -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
     try {
@@ -91,7 +99,7 @@ function Get-StudioArchiveFiles([string] $Name, [string] $Folder) {
     foreach ($entry in Get-StudioEntries $Folder) {
         $relative = [IO.Path]::GetRelativePath($Folder, $entry.FullName).Replace('\','/')
         if ($relative -match '(^|/)(\.|node_modules|__tests__|tests?(/|$)|examples?(/|$)|samples?(/|$)|fixtures?(/|$)|prototype(/|$))' -or
-            $entry.Name -match '(\.tests?\.|\.spec\.|\.sample\.|\.fixture\.|^appsettings|^microsoft\.json$|^secrets\.|^credentials\.)') {
+            $entry.Name -match '(\.tests?\.|\.spec\.|\.sample\.|\.fixture\.|^appsettings|^(microsoft|display|environment|connections?)\.json$|^secrets\.|^credentials\.)') {
             throw "Forbidden package entry $Name/$relative."
         }
         if ($entry.PSIsContainer) { continue }
@@ -110,9 +118,8 @@ function Get-StudioArchiveFiles([string] $Name, [string] $Folder) {
         }
         $files.Add("app/$relative", $entry.FullName)
     }
-    # Include the setup command alone. Each user supplies their own settings after extraction.
-    $setup = Get-StudioPath (Join-Path $PSScriptRoot 'Set-WpfMicrosoft.ps1')
-    $files.Add('setup/Set-WpfMicrosoft.ps1', (Get-Item -LiteralPath $setup).FullName)
+    $guide = Get-StudioPath (Join-Path $PSScriptRoot 'Connect.md')
+    $files.Add('Connect.md', (Get-Item -LiteralPath $guide).FullName)
     if (!$sidecar) {
         foreach ($script in 'README.md','Studio.Package.ps1','Install-Studio.ps1','Uninstall-Studio.ps1','Test-StudioPackage.ps1') {
             $files.Add("packaging/$script", (Get-Item -LiteralPath "$PSScriptRoot/packaging/$script").FullName)

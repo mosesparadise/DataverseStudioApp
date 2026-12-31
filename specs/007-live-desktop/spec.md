@@ -2,6 +2,8 @@
 
 [Build and setup](../../desktop/README.md) · [Workflow](../../.github/workflows/desktop.yml) · [Original trial](../006-desktop-host-comparison/spec.md)
 
+[008 · Connection strings](../008-connection-strings/spec.md) supersedes the setup, storage and packaging requirements below.
+
 ## Outcome
 
 A Windows user can run WPF, Avalonia or Electron without a hosted Studio instance, connect to a verified Dataverse environment and inspect a correlated execution. All three use the same viewer. No sample environment, persisted trace examples or fallback sign-in ships with the desktop products.

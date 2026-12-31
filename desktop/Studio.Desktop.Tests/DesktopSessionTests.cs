@@ -19,28 +19,66 @@ public sealed class DesktopSessionTests
     private static readonly Guid Child = new("60000000-0000-0000-0000-000000000006");
     private static readonly DataverseEnvironment Environment = new(Tenant, Org, null, "Unit Test",
         new("https://studio-test.crm4.dynamics.com"), new("https://studio-test.api.crm4.dynamics.com"));
+    private static readonly DataverseEnvironment Other = new(Guid.NewGuid(), Guid.NewGuid(), null, "Another environment",
+        new("https://studio-next.crm.dynamics.com"), new("https://studio-next.api.crm.dynamics.com"));
     private const string Marker = "local-test-marker";
 
     private sealed class Identity(string level) : IDesktopIdentity
     {
-        public bool CanSignIn => true;
-        public bool CanUseApplication => true;
+        public DataverseEnvironment? Current { get; set; } = Environment;
+        public DataverseEnvironment? Saved { get; set; }
+        public (DataverseEnvironment Target, bool Save)? NextChoice { get; set; }
+        public bool FailToSave { get; set; }
+        public bool ConfigLocked { get; set; }
+        public bool TemporaryEnvironment { get; private set; }
+        public bool SavedEnvironment => Saved != null;
+        public string? SavedEnvironmentName => Saved?.Name;
+        public bool CanSignIn => Current != null;
+        public bool CanUseApplication => Current != null;
         public bool Remembered { get; private set; }
-        public string EnvironmentName => Environment.Name;
+        public string? EnvironmentName => Current?.Name;
         public string AccessLevel => level;
         public int Prompts { get; private set; }
         public void Dispose() { }
-        public void SignOut() { }
+        public void SignOut()
+        {
+            if (TemporaryEnvironment) Current = Saved;
+            TemporaryEnvironment = false;
+        }
+
+        public void Accept(LiveAccess verified)
+        {
+            if (NextChoice is not { } choice) return;
+            Assert.Equal(choice.Target, verified.Target.Environment);
+            NextChoice = null;
+            if (FailToSave) throw new IOException("private-storage-marker");
+            Current = choice.Target;
+            TemporaryEnvironment = !choice.Save;
+            if (choice.Save) Saved = Current;
+        }
+
+        public void RemoveEnvironment()
+        {
+            Saved = Current = null;
+            TemporaryEnvironment = Remembered = false;
+        }
         public void Forget() => Remembered = false;
 
         public Task<LiveAccess> ConnectAsync(nint owner, string method, bool remember, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             Prompts++;
+            if (method == "connectionString")
+            {
+                Assert.False(remember);
+                if (NextChoice is not { } choice) throw new OperationCanceledException();
+                return Task.FromResult(new LiveAccess(new(choice.Target, User, "all"), Marker,
+                    "Test reader", DateTimeOffset.MaxValue, false));
+            }
             var app = method is not ("microsoft" or "browser");
             if (method == "reconnect") Assert.True(Remembered);
             if (app && remember) Remembered = true;
-            return Task.FromResult(new LiveAccess(new(Environment, User, "all"), Marker,
+            return Task.FromResult(new LiveAccess(new(Current!, User, "all"), Marker,
                 app ? "Test app" : "Test reader", DateTimeOffset.MaxValue, app));
         }
     }
@@ -136,6 +174,10 @@ public sealed class DesktopSessionTests
             return scope;
         }
 
+        public Task<JsonElement> Setup(Guid? scope = null) => Call("connect", scope is null
+            ? new {method = "connectionString", live = true, remember = false}
+            : new {method = "connectionString", live = true, remember = false, scope});
+
         public async Task<Guid> Open(Guid scope) => (await Call("open", new {scope, correlationId = Correlation}))
             .GetProperty("snapshotId").GetGuid();
 
@@ -148,6 +190,177 @@ public sealed class DesktopSessionTests
         Assert.Equal(JsonValueKind.Null, state.GetProperty("active").ValueKind);
         Assert.Empty(state.GetProperty("workspaces").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, state.GetProperty("pendingLink").ValueKind);
+    }
+
+    [Fact]
+    public async Task FirstSetupSavesOnlyTheNativeSelectionAndRemovalWorksWhileSignedOut()
+    {
+        using var f = new Fixture();
+        f.Identity.Current = null;
+        var empty = await f.Call("session");
+        AssertEmpty(empty);
+        Assert.False(empty.GetProperty("liveConfigured").GetBoolean());
+        Assert.False(empty.GetProperty("savedEnvironment").GetBoolean());
+        Assert.False(empty.GetProperty("configLocked").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("environmentName").ValueKind);
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment"));
+        f.Identity.NextChoice = (Environment, true);
+        var connected = await f.Setup();
+        Assert.True(connected.GetProperty("liveConfigured").GetBoolean());
+        Assert.True(connected.GetProperty("savedEnvironment").GetBoolean());
+        Assert.False(connected.GetProperty("temporaryEnvironment").GetBoolean());
+        Assert.False(connected.GetProperty("remembered").GetBoolean());
+        Assert.Equal(Environment.Name, connected.GetProperty("savedEnvironmentName").GetString());
+        var workspace = Assert.Single(connected.GetProperty("workspaces").EnumerateArray());
+        Assert.Equal(Org, workspace.GetProperty("organizationId").GetGuid());
+        Assert.Equal("microsoft", workspace.GetProperty("method").GetString());
+        Assert.DoesNotContain("connectionString", connected.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("clientSecret", connected.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("token", connected.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, f.Identity.Prompts);
+        Assert.Empty(f.Api.Requests);
+
+        var signedOut = await f.Call("signout");
+        AssertEmpty(signedOut);
+        Assert.Equal(Environment.Name, signedOut.GetProperty("environmentName").GetString());
+        var removed = await f.Call("removeEnvironment");
+        AssertEmpty(removed);
+        Assert.False(removed.GetProperty("savedEnvironment").GetBoolean());
+        Assert.False(removed.GetProperty("liveConfigured").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, removed.GetProperty("savedEnvironmentName").ValueKind);
+    }
+
+    [Fact]
+    public async Task TemporarySwitchRevokesOldSelectionAndSignOutRestoresSavedEnvironment()
+    {
+        using var f = new Fixture();
+        f.Identity.Saved = Environment;
+        var scope = await f.Connect();
+        var snapshot = await f.Open(scope);
+        f.Identity.NextChoice = (Other, false);
+        var switched = await f.Setup(scope);
+        var next = switched.GetProperty("active").GetGuid();
+        Assert.NotEqual(scope, next);
+        Assert.True(switched.GetProperty("temporaryEnvironment").GetBoolean());
+        Assert.Equal(Environment.Name, switched.GetProperty("savedEnvironmentName").GetString());
+        Assert.Equal(Other.Name, switched.GetProperty("environmentName").GetString());
+        var only = Assert.Single(switched.GetProperty("workspaces").EnumerateArray());
+        Assert.Equal(Other.TenantId, only.GetProperty("tenantId").GetGuid());
+        Assert.Equal(Other.OrganizationId, only.GetProperty("organizationId").GetGuid());
+        var count = f.Api.Requests.Count;
+        await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Setup(scope));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment", new {scope}));
+        Assert.Equal(count, f.Api.Requests.Count);
+        Assert.Equal(2, f.Identity.Prompts);
+        var signOut = await f.Call("signout");
+        AssertEmpty(signOut);
+        Assert.False(signOut.GetProperty("temporaryEnvironment").GetBoolean());
+        Assert.Equal(Environment.Name, signOut.GetProperty("environmentName").GetString());
+    }
+
+    [Fact]
+    public async Task ActiveRemovalRequiresExactScopeAndClearsRememberedCredentialsAndPendingLink()
+    {
+        using var f = new Fixture();
+        f.Identity.Saved = Environment;
+        var scope = await f.Connect("secret", remember: true);
+        await f.Open(scope);
+        var link = (await f.Call("share", new {scope, traceId = Child})).GetString();
+        await f.Call("resolve", new {link});
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment"));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment", new {scope, target = Other.Name}));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment", new {scope = (Guid?)null}));
+        using var duplicate = JsonDocument.Parse($$"""{"scope":"{{Guid.NewGuid()}}","scope":"{{scope}}"}""");
+        await Assert.ThrowsAsync<DesktopError>(() => f.Session.RunAsync("removeEnvironment", duplicate.RootElement));
+        Assert.True(f.Identity.Remembered);
+        Assert.Equal(scope, (await f.Call("session")).GetProperty("active").GetGuid());
+        var cleared = await f.Call("removeEnvironment", new {scope});
+        AssertEmpty(cleared);
+        Assert.False(cleared.GetProperty("remembered").GetBoolean());
+        Assert.False(cleared.GetProperty("savedEnvironment").GetBoolean());
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("confirm"));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Open(scope));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelOrStorageFailureKeepsPriorWorkspaceAndSnapshot(bool failToSave)
+    {
+        using var f = new Fixture();
+        f.Identity.Saved = Environment;
+        var scope = await f.Connect();
+        var snapshot = await f.Open(scope);
+        await Assert.ThrowsAsync<DesktopError>(() => f.Setup());
+        Assert.Equal(1, f.Identity.Prompts);
+        if (failToSave)
+        {
+            f.Identity.NextChoice = (Other, true);
+            f.Identity.FailToSave = true;
+            var error = await Assert.ThrowsAsync<DesktopError>(() => f.Setup(scope));
+            Assert.DoesNotContain("private-storage-marker", error.Message);
+        }
+        else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Setup(scope));
+        var state = await f.Call("session");
+        Assert.Equal(scope, state.GetProperty("active").GetGuid());
+        Assert.Equal(Environment.Name, state.GetProperty("savedEnvironmentName").GetString());
+        Assert.Equal(2, f.Identity.Prompts);
+        Assert.Equal("available", (await f.Detail(scope, snapshot)).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task LockedConfigurationPreventsSetupAndRemovalButKeepsConfiguredSignIn()
+    {
+        using var f = new Fixture();
+        f.Identity.ConfigLocked = true;
+        f.Identity.Saved = Environment;
+        Assert.True((await f.Call("session")).GetProperty("configLocked").GetBoolean());
+        await Assert.ThrowsAsync<DesktopError>(() => f.Setup());
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment"));
+        Assert.Equal(0, f.Identity.Prompts);
+        var scope = await f.Connect();
+        await Assert.ThrowsAsync<DesktopError>(() => f.Setup(scope));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment", new {scope}));
+        Assert.Equal(1, f.Identity.Prompts);
+        Assert.Equal(scope, (await f.Call("session")).GetProperty("active").GetGuid());
+    }
+
+    [Theory]
+    [InlineData("connectionString")]
+    [InlineData("url")]
+    [InlineData("tenantId")]
+    [InlineData("clientSecret")]
+    [InlineData("accessLevel")]
+    [InlineData("rememberEnvironment")]
+    public async Task RendererCannotSupplyNativeSetupValues(string field)
+    {
+        using var f = new Fixture();
+        var body = new Dictionary<string, object>
+        {
+            ["method"] = "connectionString", ["live"] = true, ["remember"] = false, [field] = "private-input"
+        };
+        var error = await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect", body));
+        Assert.DoesNotContain("private-input", error.Message);
+        Assert.Equal(0, f.Identity.Prompts);
+        Assert.Empty(f.Api.Requests);
+    }
+
+    [Theory]
+    [InlineData("""{"method":"connectionString","live":true}""")]
+    [InlineData("""{"method":"connectionString","remember":"false","live":true}""")]
+    [InlineData("""{"method":"connectionString","remember":true,"live":true}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":false}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"scope":"bad"}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"scope":null}""")]
+    [InlineData("""{"method":"microsoft","method":"connectionString","remember":false,"live":true}""")]
+    [InlineData("""{"method":"connectionString","remember":true,"remember":false,"live":true}""")]
+    public async Task MalformedSetupRequestsNeverReachThePrompt(string request)
+    {
+        using var f = new Fixture();
+        using var body = JsonDocument.Parse(request);
+        await Assert.ThrowsAsync<DesktopError>(() => f.Session.RunAsync("connect", body.RootElement));
+        Assert.Equal(0, f.Identity.Prompts);
     }
 
     [Fact]
@@ -302,13 +515,19 @@ public sealed class DesktopSessionTests
     public async Task SmokeMasksConfigurationAndNeverPromptsEvenWhenIdentityIsAvailable()
     {
         using var f = new Fixture(automation: true);
+        f.Identity.Saved = Environment;
         var state = await f.Call("session");
         AssertEmpty(state);
         Assert.True(state.GetProperty("automation").GetBoolean());
         Assert.False(state.GetProperty("liveConfigured").GetBoolean());
         Assert.False(state.GetProperty("canSignIn").GetBoolean());
         Assert.False(state.GetProperty("canUseApplication").GetBoolean());
+        Assert.False(state.GetProperty("savedEnvironment").GetBoolean());
+        Assert.False(state.GetProperty("configLocked").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("savedEnvironmentName").ValueKind);
         Assert.Equal(JsonValueKind.Null, state.GetProperty("environmentName").ValueKind);
+        await Assert.ThrowsAsync<DesktopError>(() => f.Setup());
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment"));
         await Assert.ThrowsAsync<DesktopError>(() => f.Connect());
         await Assert.ThrowsAsync<DesktopError>(() => f.Connect("secret", remember: true));
         Assert.Equal(0, f.Identity.Prompts);

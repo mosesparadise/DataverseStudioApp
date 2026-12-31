@@ -21,7 +21,7 @@ Assert-StudioIntegration $layout $upgrading
 
 $entries = @(Get-StudioEntries $source)
 foreach ($entry in $entries) {
-    if ($entry.Name -match '^(\.studio-owned|\.studio-integration\.json|\.git|node_modules|\.env.*|secrets\.json)$|\.(pfx|p12|pem|key|db|sqlite|lnk)$') {
+    if ($entry.Name -match '^(\.studio-owned|\.studio-integration\.json|\.git|node_modules|\.env.*|secrets\.json|microsoft\.json|display\.json|environment\.json|connections?\.json)$|\.(pfx|p12|pem|key|db|sqlite|lnk)$') {
         throw "Unexpected publish content: $($entry.Name)"
     }
 }

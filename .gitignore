@@ -376,3 +376,11 @@ src/Studio.Client/dist/
 .env*
 **/appsettings.Local.json
 .playwright-cli/
+
+# Per-user desktop connection settings, certificates and test inputs
+desktop/**/microsoft.json
+desktop/**/display.json
+desktop/**/environment.json
+desktop/**/identity/*.bin
+desktop/**/OAuth-test.txt
+*.p12

@@ -63,6 +63,8 @@ jobs:
       - run: npm.cmd --prefix desktop/electron test
       - name: Audit NuGet, build all desktop projects and run both .NET suites
         run: ./desktop/CI-BuildDotNet.ps1 -RunTests
+      - name: Verify Dataverse tenant discovery and read-only transport
+        run: dotnet test tests/Studio.Dataverse.Tests/Studio.Dataverse.Tests.csproj -c Release
 
   codeql:
     name: Desktop CodeQL (${{ matrix.language }})

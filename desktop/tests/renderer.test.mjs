@@ -89,7 +89,7 @@ function makeHost() {
     return {calls, handle}
 }
 
-async function mount(t) {
+async function mount(t, host = makeHost()) {
     const assets = new Map([['/index.html', join(dist, 'index.html')]])
     for (const file of await readdir(join(dist, 'assets')))
         if (/^[\w-]+\.(js|css)$/.test(file)) assets.set('/assets/' + file, join(dist, 'assets', file))
@@ -109,7 +109,6 @@ async function mount(t) {
         errors.push('Unexpected request ' + url.origin + url.pathname)
         return route.abort()
     })
-    const host = makeHost()
     await page.exposeFunction('handleTestRequest', request => {
         try { return {id: request.id, result: host.handle(request)} }
         catch (e) { errors.push(e.message); return {id: request.id, error: 'Invalid test request'} }
@@ -126,6 +125,107 @@ async function mount(t) {
 }
 
 const button = (root, name) => root.getByRole('button', {name, exact: typeof name === 'string'})
+
+// A native setup dialog returns only its verified state. The renderer never sees the pasted input.
+function setupHost({locked = false} = {}) {
+    const calls = []
+    let saved = null, current = locked ? 'Managed' : null, scope = null, attempts = 0
+    const state = () => ({
+        candidate: 'WPF', automation: false, liveConfigured: !!current, configLocked: locked,
+        environmentName: current, savedEnvironment: !!saved, savedEnvironmentName: saved,
+        temporaryEnvironment: !!current && current !== saved && !locked,
+        canSignIn: !!current, canUseApplication: !!current, remembered: false, active: scope,
+        workspaces: scope ? [{
+            id: scope, tenantId: id(7), organizationId: scope, url: origin, name: current,
+            scope, live: true, method: 'microsoft', account: 'Renderer test',
+            capabilities: {detail: false, classify: false}, capture: 'unknown', kind: 'unknown'
+        }] : []
+    })
+    return {calls, handle({action, body}) {
+        calls.push({action, body})
+        const expectedScope = scope ? {scope} : {}
+        if (action === 'session') return state()
+        if (action === 'ready') return {}
+        if (action === 'search') {
+            assert.ok(scope)
+            assert.equal(body.scope, scope)
+            return {rows: [], warnings: [], limited: false}
+        }
+        if (action === 'connect') {
+            assert.equal(locked, false)
+            assert.deepEqual(body, {method: 'connectionString', live: true, remember: false, ...expectedScope})
+            current = ++attempts === 1 ? (saved = 'Saved target') : 'Temporary target'
+            scope = id(100 + attempts)
+            return state()
+        }
+        if (action === 'removeEnvironment') {
+            assert.ok(saved)
+            assert.deepEqual(body, expectedScope)
+            saved = null
+        } else assert.equal(action, 'signout')
+        scope = null
+        current = saved
+        return state()
+    }}
+}
+
+test('first connection, session-only switch, removal and sign-out use native commands without credentials', {timeout: 30000}, async t => {
+    const {page, calls, errors} = await mount(t, setupHost())
+    const setup = button(page, 'Connect with a connection string')
+    const remove = button(page, 'Remove saved environment')
+    const environments = button(page, 'Environments')
+    const signedOut = page.getByRole('heading', {name: 'Connect to Dataverse'})
+    await signedOut.waitFor()
+    assert.ok(await setup.isEnabled())
+    assert.equal(await page.locator('input, textarea').count(), 0)
+    await page.getByText('Connection string examples').click()
+    assert.deepEqual((await page.locator('details code').allTextContents()).map(s => s.split(';')[0]),
+        ['AuthType=OAuth', 'AuthType=ClientSecret', 'AuthType=Certificate'])
+    assert.ok(calls.every(c => c.action === 'session' || c.action === 'ready'))
+    await setup.click()
+    await environments.click()
+    await page.getByRole('heading', {name: 'Saved target'}).waitFor()
+    await setup.click()
+    await environments.click()
+    await page.getByRole('heading', {name: 'Temporary target'}).waitFor()
+    await page.getByText('Session only.', {exact: true}).waitFor()
+    await button(page.locator('main'), 'Connect an identity').click()
+    const dialog = page.getByRole('dialog', {name: 'Connect an identity'})
+    await button(dialog, 'Connect with a connection string').waitFor()
+    await dialog.getByLabel('Sign-in method').selectOption('secret')
+    await dialog.getByText(/Save the environment first/).waitFor()
+    assert.equal(await dialog.getByRole('checkbox').count(), 0)
+    await button(dialog, 'Cancel').click()
+    await button(page, 'Sign out').click()
+    await button(page, 'Sign in to Saved target').waitFor()
+    await remove.click()
+    await button(page, 'Cancel').click()
+    assert.equal(calls.filter(c => c.action === 'removeEnvironment').length, 0)
+    await setup.click()
+    await environments.click()
+    await remove.click()
+    const confirmation = page.getByRole('dialog', {name: 'Remove saved environment?'})
+    await confirmation.getByText('Saved target', {exact: true}).waitFor()
+    await confirmation.getByText('Temporary target', {exact: true}).waitFor()
+    await button(confirmation, 'Remove from this device').click()
+    await signedOut.waitFor()
+    assert.equal(await remove.count(), 0)
+    assert.equal(await page.getByText(/Saved target|Temporary target/).count(), 0)
+    assert.equal(calls.filter(c => c.action === 'removeEnvironment').length, 1)
+    assert.deepEqual(errors, [])
+})
+
+test('managed launch settings do not allow native environment changes', async t => {
+    const {page, calls, errors} = await mount(t, setupHost({locked: true}))
+    await button(page, 'Sign in to Managed').waitFor()
+    await button(page, 'Other sign-in options').click()
+    await page.getByRole('dialog', {name: 'Connect an identity'}).waitFor()
+    assert.equal(await page.locator('[data-test=connection-string]').count(), 0)
+    assert.equal(await button(page, 'Remove saved environment').count(), 0)
+    assert.ok(calls.every(c => c.action === 'session' || c.action === 'ready'))
+    assert.deepEqual(errors, [])
+})
+
 async function scrollThrough(dialog, region) {
     await button(dialog, 'Jump to bottom').click()
     assert.ok(await region.evaluate(el => el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1))

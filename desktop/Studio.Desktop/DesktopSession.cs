@@ -23,8 +23,8 @@ internal sealed partial class DesktopSession : IDisposable
     internal nint Owner { get; set; }
     public event Action? Changed;
 
-    internal DesktopSession(string candidate, string folder, string mode) : this(candidate,
-        mode.Length > 0 ? DesktopIdentity.Offline(folder) : new DesktopIdentity(folder),
+    internal DesktopSession(string candidate, string folder, string mode, bool localTest = false) : this(candidate,
+        mode.Length > 0 ? DesktopIdentity.Offline(folder) : new DesktopIdentity(folder, localTest),
         new HttpClient(DataverseTransport.CreateHandler()) { Timeout = TimeSpan.FromSeconds(40) }, mode.Length > 0) { }
 
     internal DesktopSession(string candidate, IDesktopIdentity identity, HttpClient http, bool automation = false)
@@ -50,6 +50,10 @@ internal sealed partial class DesktopSession : IDisposable
         canSignIn = !automation && identity.CanSignIn,
         canUseApplication = !automation && identity.CanUseApplication,
         remembered = !automation && identity.Remembered,
+        configLocked = !automation && identity.ConfigLocked,
+        temporaryEnvironment = !automation && identity.TemporaryEnvironment,
+        savedEnvironment = !automation && identity.SavedEnvironment,
+        savedEnvironmentName = automation ? null : identity.SavedEnvironmentName,
         workspaces = active == null ? [] : new[] { active.Display() },
         pendingLink = active != null && pending is { } p && p.Scope == active.Scope ? new
         {
@@ -75,6 +79,13 @@ internal sealed partial class DesktopSession : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (body.ValueKind != JsonValueKind.Object) throw new DesktopError("Invalid request.");
             if (action is "search" or "open" or "detail") return TraceAsync(Find(body), action, body);
+            if (action is "connect" or "removeEnvironment")
+            {
+                var keys = new HashSet<string>(StringComparer.Ordinal);
+                if (body.EnumerateObject().Any(p => !keys.Add(p.Name)) ||
+                    body.TryGetProperty("scope", out var token) && (token.ValueKind != JsonValueKind.String || !token.TryGetGuid(out _)))
+                    throw new DesktopError("Invalid connection request.");
+            }
             if (action == "connect") return ConnectAsync(body);
             return Task.FromResult(Apply(action, body));
         }
@@ -87,6 +98,15 @@ internal sealed partial class DesktopSession : IDisposable
             case "session": return State();
             case "signout": identity.SignOut(); Clear(); break;
             case "select": Find(body); break;
+            case "removeEnvironment":
+                if (automation || identity.ConfigLocked || !identity.SavedEnvironment ||
+                    body.EnumerateObject().Any(p => p.Name != "scope")) throw new DesktopError("No saved environment.");
+                if (active != null || body.TryGetProperty("scope", out _)) Find(body);
+                try { identity.RemoveEnvironment(); }
+                catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+                { throw new DesktopError("Windows could not remove this saved environment. Check storage access."); }
+                Clear();
+                break;
             case "forget":
                 if (automation || !body.GetProperty("live").GetBoolean()) throw new DesktopError("No stored credential.");
                 identity.Forget();
@@ -124,6 +144,7 @@ internal sealed partial class DesktopSession : IDisposable
         lock (gate)
         {
             if (disposed || active == null || active.Live.Expires > DateTimeOffset.UtcNow) return;
+            identity.SignOut();
             Clear();
             Changed?.Invoke();
         }
@@ -131,12 +152,18 @@ internal sealed partial class DesktopSession : IDisposable
 
     private async Task<object> ConnectAsync(JsonElement body)
     {
-        var method = Text(body, "method");
-        var remember = body.GetProperty("remember").GetBoolean();
-        if (automation || Owner == 0 || !body.GetProperty("live").GetBoolean() ||
-            method is not ("secret" or "pfx" or "installed" or "microsoft" or "browser" or "reconnect"))
+        if (automation || Owner == 0 ||
+            !body.TryGetProperty("method", out var selection) || selection.ValueKind != JsonValueKind.String ||
+            !body.TryGetProperty("remember", out var preference) || preference.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+            !body.TryGetProperty("live", out var live) || live.ValueKind != JsonValueKind.True)
+            throw new DesktopError("Invalid connection request.");
+        var method = selection.GetString()!;
+        var remember = preference.GetBoolean();
+        if (body.EnumerateObject().Any(p => p.Name is not ("live" or "scope" or "method" or "remember")) ||
+            method == "connectionString" && (remember || identity.ConfigLocked) ||
+            method is not ("secret" or "pfx" or "installed" or "microsoft" or "browser" or "reconnect" or "connectionString"))
             throw new DesktopError("This connection cannot be opened.");
-        if (active != null || body.TryGetProperty("scope", out var scope) && scope.ValueKind != JsonValueKind.Null)
+        if (active != null || body.TryGetProperty("scope", out _))
             Find(body);
         var attempt = generation;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(closing.Token, active?.Cancellation ?? default);
@@ -154,6 +181,9 @@ internal sealed partial class DesktopSession : IDisposable
             lifetime.Token.ThrowIfCancellationRequested();
             if (disposed || attempt != generation || verified.Expires <= DateTimeOffset.UtcNow)
                 throw new DesktopError(Unavailable);
+            try { identity.Accept(verified); }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidDataException)
+            { throw new DesktopError("Windows could not save this environment. Try a session-only connection."); }
             Clear();
             active = new DesktopWorkspace(verified, identity.AccessLevel);
             return State();

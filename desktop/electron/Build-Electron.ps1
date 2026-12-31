@@ -7,7 +7,8 @@ The build needs Node.js 24 x64 and .NET 10. The extracted folder runs without ei
 ./desktop/electron/Build-Electron.ps1 -OutputRoot ./artifacts/comparison/Windows
 #>
 [CmdletBinding()]
-param([ValidateNotNullOrEmpty()][string] $OutputRoot = (Join-Path $PSScriptRoot '../../artifacts/comparison/Windows'))
+param([ValidateNotNullOrEmpty()][string] $OutputRoot = (Join-Path $PSScriptRoot '../../artifacts/comparison/Windows'),
+      [switch] $LocalTest)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,8 @@ if ($LASTEXITCODE) { throw 'Electron runtime restore failed.' }
 $project = Join-Path $PSScriptRoot '../Studio.Electron/Studio.Electron.csproj'
 $sidecar = Join-Path $folder 'resources/sidecar'
 $intermediate = Join-Path $root 'obj/electron'
-dotnet publish $project -c Release -r win-x64 --self-contained true --artifacts-path $intermediate `
+$configuration = if ($LocalTest) { 'Debug' } else { 'Release' }
+dotnet publish $project -c $configuration -r win-x64 --self-contained true --artifacts-path $intermediate `
     -p:DebugType=None -p:DebugSymbols=false -o $sidecar
 if ($LASTEXITCODE) { throw 'Electron sidecar publish failed.' }
 node (Join-Path $PSScriptRoot 'package.mjs') $folder
@@ -39,5 +41,11 @@ if ($LASTEXITCODE) { throw 'Electron packaging failed.' }
 foreach ($file in 'Studio.Electron.exe', 'resources/app/main.cjs', 'resources/sidecar/Studio.Electron.Host.exe',
     'resources/sidecar/coreclr.dll', 'resources/sidecar/wwwroot/index.html') {
     if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) { throw "Missing packaged file $file." }
+}
+if ($LocalTest) {
+    # Separate instance lock and Chromium data for this source-only test build.
+    $main = Join-Path $folder 'resources/app/main.cjs'
+    [IO.File]::WriteAllText($main, [IO.File]::ReadAllText($main).Replace("'desktop-v1'", "'desktop-dev'"))
+    [IO.File]::WriteAllText((Join-Path $folder '.local-test'), 'Do not distribute')
 }
 Write-Output (Join-Path $folder 'Studio.Electron.exe')

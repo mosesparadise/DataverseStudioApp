@@ -14,7 +14,7 @@ let window, child, ready = false, quitting = false
 const pending = []
 
 app.enableSandbox()
-app.setPath('userData', path.join(app.getPath('userData'), smoke ? 'smoke' : 'interactive'))
+app.setPath('userData', path.join(app.getPath('userData'), smoke ? 'desktop-smoke' : 'desktop-v1'))
 protocol.registerSchemesAsPrivileged([{
     scheme: 'studio', privileges: {standard: true, secure: true, corsEnabled: true}
 }])

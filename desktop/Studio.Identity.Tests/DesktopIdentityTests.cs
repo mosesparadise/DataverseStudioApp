@@ -283,6 +283,23 @@ public sealed class DesktopIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlySetupCanLearnAnOmittedOrganizationAndItStillVerifiesBeforeReading()
+    {
+        var fake = new VerificationHandler(profile, Guid.NewGuid());
+        using var transport = new HttpClient(fake);
+        var client = new DataverseClient(transport);
+        var unpinned = profile with { OrganizationId = Guid.Empty };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DesktopIdentity.VerifyAsync(client, unpinned, "sample", null, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DesktopIdentity.VerifyAsync(client,
+            profile with { OrganizationId = Guid.NewGuid() }, "sample", null, default, discoverOrganization: true));
+        Assert.Equal(0, fake.Probes);
+        var verified = await DesktopIdentity.VerifyAsync(client, unpinned, "sample", null, default, discoverOrganization: true);
+        Assert.Equal(profile.OrganizationId, verified.Environment.OrganizationId);
+        Assert.Equal(1, fake.Probes);
+    }
+
+    [Fact]
     public async Task ExpectedOrganizationAndUserAreCheckedBeforeTraceProbe()
     {
         var user = Guid.NewGuid();

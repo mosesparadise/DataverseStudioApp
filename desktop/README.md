@@ -1,6 +1,6 @@
 # Dataverse Studio for Windows
 
-[Specification](../specs/007-live-desktop/spec.md) · [Workflow](../.github/workflows/desktop.yml) · [Web developer guide](../docs/Developer-Guide.md)
+[Specification](../specs/008-connection-strings/spec.md) · [Workflow](../.github/workflows/desktop.yml) · [Web developer guide](../docs/Developer-Guide.md)
 
 WPF, Avalonia and Electron open the same read-only trace explorer. Each app starts disconnected and reads configuration for the current Windows user. No example environment, sample records or login is included. The apps run independently of the Studio web server.
 
@@ -12,35 +12,17 @@ WPF, Avalonia and Electron open the same read-only trace explorer. Each app star
 
 These are unsigned development builds. Download the host artifact from a successful **Desktop CI** run for the expected commit. Extract the outer Actions archive. Compare `(Get-FileHash .\DataverseStudio.Wpf-win-x64.zip -Algorithm SHA256).Hash` with the digest in the matching `.sha256` file, substituting the chosen file name. Extract the inner ZIP to a fresh directory. Keep all files together. The .NET runtime is included. WPF and Avalonia also support [optional per-user installation and URL handlers](packaging/README.md). Electron is portable.
 
-## Connect with a Microsoft account
+## Connect to your environment
 
-1. Ask your administrator for the commercial Dataverse HTTPS origin, resource tenant ID, Dataverse organization ID and desktop public client ID. The organization GUID differs from the Power Platform environment ID. Use the resource tenant even if your account belongs to another directory.
-2. Use a desktop public client registered for the resource tenant or a multitenant client allowed there. Configure the Windows broker redirect `ms-appx-web://microsoft.aad.brokerplugin/{client-id}` and browser redirect `http://localhost`. Request Dynamics CRM delegated `user_impersonation`. Studio performs read operations. The delegated permission can cover more than reads, so review the application and consent policy. Dataverse still controls access to Plug-in Trace Logs.
-3. Close the selected host. In PowerShell 7.2+ at the extracted package root, replace the four placeholders, choose a local label and run the following. From a checkout, use `./desktop/Set-WpfMicrosoft.ps1` instead of the packaged path.
+Open **Connect with a connection string**. Enter your commercial Dataverse Online URL and an approved client ID, or paste one line such as the following into the native Windows prompt.
 
-```powershell
-$settings = @{
-    HostName       = 'WPF'  # WPF, Avalonia or Electron
-    Origin         = 'https://<organization>.crm.dynamics.com'
-    TenantId       = '<resource tenant GUID>'
-    OrganizationId = '<Dataverse organization GUID>'
-    PublicClientId = '<desktop public client GUID>'
-    DisplayName    = 'Development'
-    AccessLevel    = 'Metadata'
-}
-./setup/Set-WpfMicrosoft.ps1 @settings
+```text
+AuthType=OAuth;Url=https://<org>.crm.dynamics.com;ClientId=<desktop-client-guid>
 ```
 
-4. Start the app. Choose **Sign in** and the intended account. If broker sign-in is unavailable, use **Microsoft in browser** from the connection dialog. Complete MFA in Microsoft’s prompt. Confirm the environment, connected identity and access label before investigating.
-5. To see messages, update `$settings.AccessLevel = 'Detail'`, rerun the setup command and restart that host. Use `Metadata` to turn off detailed reading again. Each host has independent settings. A local preference cannot grant Dataverse privileges or enforce a centralized access policy.
+Choose the trace access level and whether to save the environment. Review the target and sign in. See [Connect.md](Connect.md) for Microsoft, client secret, installed certificate and PFX examples, troubleshooting and switching environments. The same guide ships in each ZIP. No setup script is required.
 
-| Local setting | Visibility |
-| --- | --- |
-| Metadata (default) | Correlations, timing, depth and other permitted execution metadata |
-| Classify | Also opt in to checking exception presence for up to 200 executions per read. The native client discards classification text. |
-| Detail | Also request masked messages and exceptions for an execution in the current investigation. |
-
-Settings live in `%LOCALAPPDATA%\DataverseStudio.Trial\<host>\interactive`. The existing folder name preserves upgraded installations. `microsoft.json` holds four public connection settings. `display.json` holds the same four settings, a local name and the access level. Missing or mismatched display preferences fall back to Metadata. To change environments, close the app, move those two files to a private backup location and rerun setup. One verified environment per host is supported at a time. Never commit this directory.
+Each app can remember one verified environment for the current Windows user in `%LOCALAPPDATA%\DataverseStudio.Desktop\<host>\interactive`. A new session-only connection leaves the previous saved target intact. Signing out closes the workspace. Removing a saved environment deletes its local settings and protected application credential. Test settings in the old trial directory are ignored in Release. If upgrading from a trial, connect again from the app.
 
 For development registration only, [Register-Desktop.ps1](Register-Desktop.ps1) checks the signed-in Azure CLI directory against `-TenantId`. Only an authorized administrator should run it with `-Create`, which can create a multitenant development registration and its home service principal. It assigns no roles, credentials or admin consent. Normal setup needs no directory changes. See [Windows broker configuration](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam).
 
@@ -54,9 +36,24 @@ For development registration only, [Register-Desktop.ps1](Register-Desktop.ps1) 
 
 ## Application identity and configuration overrides
 
-An administrator can supply process environment variables instead of the files. Set `STUDIO_DATAVERSE_ORIGIN`, `STUDIO_DATAVERSE_TENANT_ID` and `STUDIO_DATAVERSE_ORGANIZATION_ID` plus at least one of `STUDIO_DESKTOP_CLIENT_ID` or `STUDIO_DATAVERSE_APPLICATION_ID`. The two IDs must differ. Use `STUDIO_DATAVERSE_LEVEL` to opt into Classify or Detail for the configured methods. Any connection variable takes precedence over file settings. Partial or malformed targets can disable sign-in.
+For an explicitly managed launch set `STUDIO_DESKTOP_MANAGED=1` in the process environment, plus `STUDIO_DATAVERSE_ORIGIN`, `STUDIO_DATAVERSE_TENANT_ID` and `STUDIO_DATAVERSE_ORGANIZATION_ID` and at least one of `STUDIO_DESKTOP_CLIENT_ID` or `STUDIO_DATAVERSE_APPLICATION_ID`. The two client IDs must differ. Set `STUDIO_DATAVERSE_LEVEL` to `Classify` or `Detail` to opt in to more than metadata. This locks self-service setup in that process. An incomplete target cannot fall back to a user's saved profile. Dataverse roles still govern authorization.
 
 For a configured application user, enter the secret or select an installed certificate or password-protected PFX in the Windows prompt. Never put a secret into the setup script, environment variables or renderer. **Remember** opts into local Windows user protection for application credentials. **Reconnect** verifies the environment and application user again. **Sign out** releases the session. Use **Forget** to remove a remembered credential. Central assignments and managed link redemption are outside this desktop build.
+
+## Private local test settings
+
+An existing test environment stays in `%LOCALAPPDATA%\DataverseStudio.Trial\<host>\interactive`, outside the checkout. To configure that directory, developers can use the source-only [Set-WpfMicrosoft.ps1](Set-WpfMicrosoft.ps1) helper with `-HostName`, `-Origin`, `-TenantId`, `-OrganizationId` and `-PublicClientId`. After building the UI, opt in for a single shell session.
+
+```powershell
+$env:STUDIO_DESKTOP_LOCAL_TEST = '1'
+try {
+    dotnet run -c Debug --project desktop/Studio.Wpf
+} finally {
+    Remove-Item Env:STUDIO_DESKTOP_LOCAL_TEST
+}
+```
+
+Use `desktop/Studio.Avalonia` for Avalonia. For Electron, build with `./desktop/electron/Build-Electron.ps1 -LocalTest -OutputRoot <new-directory>` and launch from a shell with the same local test flag. Keep these debug builds private. Release ignores the flag. Public packages exclude the helper, local files, debug data folder and test credentials.
 
 ## Build and test from a checkout
 
@@ -91,6 +88,6 @@ foreach ($hostName in 'Wpf','Avalonia') {
 Get-ChildItem "$out/packages" -Recurse -File
 ```
 
-The packaging check compares UI inventories, inspects native resource manifests, rejects unexpected payloads and exercises file-only installation for WPF and Avalonia. The `--smoke` mode ignores local connections. It checks disconnected startup, disabled sign-in, setup guidance, theme and zoom. It can be skipped on headless runners or for a missing WebView2 runtime. Verify all three on an interactive machine before distribution.
+The packaging check compares UI inventories, inspects native resource manifests, rejects unexpected payloads and exercises file-only installation for WPF and Avalonia. The `--smoke` mode ignores local connections. It checks disconnected startup, disabled live access, setup guidance, theme and zoom. It can be skipped on headless runners or for a missing WebView2 runtime. Verify all three on an interactive machine before distribution.
 
 The workflow audits locked dependencies and runs CodeQL for C#, JavaScript/TypeScript and GitHub Actions. Build and scan jobs must pass before publishing three ZIPs and checksums as Actions artifacts for 14 days. Scheduled scans do not publish. No tenant credentials, customer configuration, signing service or live endpoint is needed in CI.

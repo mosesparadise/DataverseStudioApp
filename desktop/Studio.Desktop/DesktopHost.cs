@@ -28,17 +28,37 @@ public sealed class DesktopHost : IDisposable
     public event Action? Activate;
     public event Action? Close;
 
+    internal static bool LocalTestEnabled(string? requested)
+    {
+#if DEBUG
+        return requested == "1";
+#else
+        return false;
+#endif
+    }
+
+    internal static string DataFolder(string local, string candidate, bool smoke, string? requested)
+    {
+        var root = "DataverseStudio.Desktop";
+#if DEBUG
+        if (!smoke && LocalTestEnabled(requested)) root = "DataverseStudio.Trial";
+#endif
+        return Path.Combine(local, root, candidate, smoke ? "smoke" : "interactive");
+    }
+
     public DesktopHost(string candidate, string[] args)
     {
         this.candidate = candidate;
         mode = args.Length == 1 && args[0] == "--smoke" ? "smoke" : "";
-        folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "DataverseStudio.Trial", candidate, Automated ? mode : "interactive");
+        var requested = Environment.GetEnvironmentVariable("STUDIO_DESKTOP_LOCAL_TEST");
+        var localTest = !Automated && LocalTestEnabled(requested);
+        folder = DataFolder(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            candidate, Automated, requested);
         Profile = Path.Combine(folder, "WebView2");
-        activation = new Activation(candidate, args, mode);
+        activation = new Activation(candidate, args, mode, localTest: localTest);
         if (!IsPrimary) return;
         Directory.CreateDirectory(folder);
-        session = new DesktopSession(candidate, folder, mode);
+        session = new DesktopSession(candidate, folder, mode, localTest);
         session.Changed += () => Emit(new { @event = "refresh" });
         expiry = new Timer(_ => session.Expire(), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
         if (activation.Initial != null) links.Enqueue(activation.Initial);

@@ -19,13 +19,17 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-options { display: grid; gap: 10px; margin-top: 26px }
 .d-options .btn { white-space: normal; font-size: 14px; min-height: 45px; height: auto; margin: 0 }
 .d-options .primary { margin: 0; height: auto }
-.d-setup .setup-guide { margin: 22px 0 }
-.d-setup .setup-guide li { margin-bottom: 15px }
+.d-setup { margin-top: 20px }
 .d-setup details { border-block: 1px solid var(--border); padding: 12px 0; font-size: 14px }
 .d-setup summary { cursor: pointer; color: var(--accent); font-weight: 600 }
-.d-setup details code { display: block; padding: 10px; background: var(--surface-alt); font-size: 12px; border-radius: 6px }
+.d-setup details code { display: block; padding: 10px; background: var(--surface-alt); font-size: 12px; border-radius: 6px; line-height: 1.6; user-select: text }
 .d-setup details p { font-size: 13px; margin: 10px 0 }
 .d-setup details strong { font: 12px var(--mono); color: var(--strong) }
+.d-landing .welcome-panel .text-btn { margin-top: 12px; white-space: normal; height: auto; padding-block: 8px }
+.d-change { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px }
+.d-environment-hint { color: var(--secondary); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere }
+.d-environment-storage .d-environment-hint { max-width: 58ch }
+.btn.d-connection-string, .d-environment-storage .btn { white-space: normal; min-height: 36px; height: auto; padding-block: 9px }
 .d-target { display: flex; align-items: center; gap: 12px; background: var(--surface-alt); border-radius: 8px; padding: 14px }
 .d-target svg { color: var(--accent) }
 .d-target small { display: block; margin-top: 3px; color: var(--secondary); font-size: 12px }

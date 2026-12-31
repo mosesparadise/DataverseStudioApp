@@ -14,10 +14,10 @@ internal sealed class Activation : IDisposable
     internal bool Primary { get; }
     internal string? Initial { get; }
 
-    internal Activation(string candidate, string[] args, string mode, Guid? isolatedChannel = null)
+    internal Activation(string candidate, string[] args, string mode, Guid? isolatedChannel = null, bool localTest = false)
     {
         scheme = DesktopSession.Scheme(candidate);
-        channel = $"{scheme}-{WindowsIdentity.GetCurrent().User!.Value}-{mode}";
+        channel = $"{scheme}-desktop-v1-{WindowsIdentity.GetCurrent().User!.Value}-{(localTest ? "test" : mode)}";
         if (isolatedChannel is Guid id) channel += id.ToString("N");
         instance = new Mutex(false, @"Local\" + channel, out var primary);
         Primary = primary;

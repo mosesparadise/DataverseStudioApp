@@ -4,7 +4,7 @@ using Studio.Dataverse;
 
 namespace Studio.Identity;
 
-// Read once at startup. Web content, launch links and credential files cannot supply a target.
+// Only trusted native setup, verified saved settings or an explicit managed deployment chooses a target.
 internal sealed record DesktopProfile(
     Uri Origin, Guid TenantId, Guid OrganizationId, Guid PublicClientId, Guid ApplicationId)
 {
@@ -19,18 +19,21 @@ internal sealed record DesktopProfile(
         ["PublicClientId"] = "STUDIO_DESKTOP_CLIENT_ID"
     };
 
+    internal static DesktopProfile? ReadManaged(Func<string, string?> value)
+    {
+        var target = Read(value);
+        var level = value("STUDIO_DATAVERSE_LEVEL");
+        return target == null || target.PublicClientId == Guid.Empty && target.ApplicationId == Guid.Empty
+            ? null : target with { AccessLevel = level is "Classify" or "Detail" ? level : "Metadata" };
+    }
+
     internal static DesktopProfile? Load(string dataDirectory, Func<string, string?> value)
     {
         // A partial or invalid override must never silently select another tenant from disk.
         var pins = MicrosoftPins.Values.Append("STUDIO_DATAVERSE_APPLICATION_ID").ToDictionary(k => k, value);
         if (pins.Values.Any(v => v != null))
         {
-            var current = Read(k => pins[k]);
-            var level = value("STUDIO_DATAVERSE_LEVEL");
-            return current == null ? null : current with
-            {
-                AccessLevel = level is "Classify" or "Detail" ? level : "Metadata"
-            };
+            return ReadManaged(value);
         }
 
         try
