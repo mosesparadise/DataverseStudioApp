@@ -77,8 +77,9 @@ function Get-StudioPublishedHost([string] $Source) {
 }
 
 # The inventory is a guard against removing user files. It does not establish publisher trust.
-function Get-StudioInventory([string] $Folder) {
+function Get-StudioInventory([string] $Folder, [switch] $PassThru) {
     $lines = [Collections.Generic.List[string]]::new()
+    $entries = [Collections.Generic.List[object]]::new()
     foreach ($entry in Get-StudioEntries $Folder) {
         $relative = [IO.Path]::GetRelativePath($Folder, $entry.FullName)
         if ($relative -eq '.studio-owned') { continue }
@@ -86,13 +87,16 @@ function Get-StudioInventory([string] $Folder) {
             (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash
         }
         $lines.Add("$hash $relative")
+        if ($PassThru) { $entries.Add([pscustomobject]@{ Path = $entry.FullName; Hash = $hash }) }
     }
     $lines.Sort([StringComparer]::Ordinal)
     $bytes = [Text.Encoding]::UTF8.GetBytes([string]::Join([Environment]::NewLine, $lines))
-    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    if ($PassThru) { return [pscustomobject]@{ Hash = $digest; Entries = $entries } }
+    return $digest
 }
 
-function Assert-StudioOwned($Layout, [string] $Folder) {
+function Assert-StudioOwned($Layout, [string] $Folder, [switch] $PassThru) {
     $location = Get-StudioPath $Folder
     if ([IO.Path]::GetDirectoryName($location) -ne $Layout.Base -or
         [IO.Path]::GetFileName($location) -notmatch ('^DataverseStudio\.' + $Layout.Name + '(\.(stage|old)-[a-f0-9]{32})?$')) {
@@ -102,21 +106,27 @@ function Assert-StudioOwned($Layout, [string] $Folder) {
     if ($marker.PSIsContainer -or $marker.Length -gt 200 -or ($marker.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Unrecognized installation marker.'
     }
-    $expected = "$($Layout.Scheme)|$($Layout.Sandbox)|$(Get-StudioInventory $location)"
+    $inventory = Get-StudioInventory $location -PassThru
+    $expected = "$($Layout.Scheme)|$($Layout.Sandbox)|$($inventory.Hash)"
     if ([IO.File]::ReadAllText($marker.FullName) -cne $expected) {
         throw 'Installation contents have changed. Preserve or move the folder before continuing.'
     }
+    if ($PassThru) { return [pscustomobject]@{ Entries = $inventory.Entries; Marker = $expected } }
 }
 
 function Remove-StudioPayload($Layout, [string] $Folder) {
-    Assert-StudioOwned $Layout $Folder
-    # Leave unexpected files alone. Removing directories non-recursively also catches late additions.
-    $entries = @(Get-StudioEntries $Folder)
-    [array]::Reverse($entries)
-    foreach ($entry in $entries) {
-        if ($entry.PSIsContainer) { [IO.Directory]::Delete($entry.FullName, $false) }
-        else { Remove-Item -LiteralPath $entry.FullName -Force }
+    $verified = Assert-StudioOwned $Layout $Folder -PassThru
+    # Never enumerate a second time to decide which files to remove.
+    $verified.Entries.Reverse()
+    foreach ($entry in $verified.Entries) {
+        $path = Get-StudioPath $entry.Path
+        if ($entry.Hash -ceq 'directory') { [IO.Directory]::Delete($path, $false) }
+        elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ceq $entry.Hash) { [IO.File]::Delete($path) }
+        else { throw 'A file changed during removal. The changed file was preserved.' }
     }
+    $marker = Get-StudioPath (Join-Path $Folder '.studio-owned')
+    if ([IO.File]::ReadAllText($marker) -cne $verified.Marker) { throw 'Installation marker changed during removal.' }
+    [IO.File]::Delete($marker)
     [IO.Directory]::Delete($Folder, $false)
 }
 
@@ -130,7 +140,6 @@ function Assert-StudioIntegration($Layout, [bool] $Installed) {
         }
     }
     $shortcutExists = Test-Path -LiteralPath $Layout.Shortcut
-    $reg = [Microsoft.Win32.Registry]::CurrentUser
     $path = $Layout.Key
     if (!$Installed) {
         if ($shortcutExists -or (Test-Path -LiteralPath "Registry::HKEY_CLASSES_ROOT\$($Layout.Scheme)") -or
@@ -144,50 +153,148 @@ function Assert-StudioIntegration($Layout, [bool] $Installed) {
     if ($shortcut.TargetPath -ne $Layout.Executable -or $shortcut.Arguments -or $shortcut.Description -ne $Layout.Label) {
         throw 'Start menu shortcut has changed.'
     }
-    foreach ($suffix in @('', '\shell', '\shell\open', '\shell\open\command')) {
-        $key = $reg.OpenSubKey($path + $suffix)
-        if (!$key) { throw 'The installed protocol is missing.' }
+    Assert-StudioProtocol $Layout
+}
+
+# Only known Studio values may be touched during rollback. An interruption can
+# leave any prefix of the expected protocol tree in place.
+function Assert-StudioProtocol($Layout, [switch] $AllowPartial) {
+    $reg = [Microsoft.Win32.Registry]::CurrentUser
+    $expected = [ordered]@{
+        '' = @{ Child = 'shell'; Values = @{ '' = "URL:$($Layout.Label)"; 'URL Protocol' = '' } }
+        '\shell' = @{ Child = 'open'; Values = @{} }
+        '\shell\open' = @{ Child = 'command'; Values = @{} }
+        '\shell\open\command' = @{ Child = ''; Values = @{ '' = $Layout.Command } }
+    }
+    foreach ($suffix in $expected.Keys) {
+        $key = $reg.OpenSubKey($Layout.Key + $suffix)
+        if (!$key) {
+            if ($AllowPartial) { continue }
+            throw 'The installed protocol is missing.'
+        }
         try {
-            $valid = switch ($suffix) {
-                '' {
-                    $key.SubKeyCount -eq 1 -and $key.ValueCount -eq 2 -and
-                    $key.GetValue('') -eq "URL:$($Layout.Label)" -and $key.GetValue('URL Protocol') -ceq ''
-                }
-                '\shell\open\command' {
-                    $key.SubKeyCount -eq 0 -and $key.ValueCount -eq 1 -and $key.GetValue('') -ceq $Layout.Command
-                }
-                default { $key.SubKeyCount -eq 1 -and $key.ValueCount -eq 0 }
+            $schema = $expected[$suffix]
+            if (!$AllowPartial -and ($key.SubKeyCount -ne [int][bool]$schema.Child -or
+                $key.ValueCount -ne $schema.Values.Count)) { throw 'The registered protocol is incomplete.' }
+            foreach ($child in $key.GetSubKeyNames()) {
+                if ($child -cne $schema.Child) { throw 'Unexpected protocol subkey.' }
             }
-            if (!$valid) { throw 'The registered protocol has changed.' }
+            foreach ($name in $key.GetValueNames()) {
+                if (!$schema.Values.ContainsKey($name) -or $key.GetValueKind($name) -ne 'String' -or
+                    $key.GetValue($name) -cne $schema.Values[$name]) { throw 'The registered protocol has changed.' }
+            }
         } finally { $key.Dispose() }
     }
 }
 
-function Register-StudioIntegration($Layout) {
-    if ($Layout.Sandbox) { return }
-    Assert-StudioIntegration $Layout $false
+function Remove-StudioProtocol($Layout, [switch] $AllowPartial) {
+    Assert-StudioProtocol $Layout -AllowPartial:$AllowPartial
     $reg = [Microsoft.Win32.Registry]::CurrentUser
-    $key = $reg.CreateSubKey($Layout.Key)
+    foreach ($suffix in @('\shell\open\command', '\shell\open', '\shell', '')) {
+        $reg.DeleteSubKey($Layout.Key + $suffix, $false)
+    }
+}
+
+function New-StudioProtocol($Layout, [switch] $Repair) {
+    if ($Repair) { Assert-StudioProtocol $Layout -AllowPartial }
+    else { Assert-StudioIntegration $Layout $false }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($Layout.Key)
+    if (!$Repair -and ($key.SubKeyCount -ne 0 -or $key.ValueCount -ne 0)) {
+        $key.Dispose()
+        throw 'The registered protocol has changed.'
+    }
     try {
-        $key.SetValue('', "URL:$($Layout.Label)")
-        $key.SetValue('URL Protocol', '')
-        $command = $key.CreateSubKey('shell\open\command')
-        try { $command.SetValue('', $Layout.Command) } finally { $command.Dispose() }
-    } finally { $key.Dispose() }
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($Layout.Shortcut)
+        try {
+            $key.SetValue('', "URL:$($Layout.Label)")
+            $key.SetValue('URL Protocol', '')
+            $command = $key.CreateSubKey('shell\open\command')
+            try { $command.SetValue('', $Layout.Command) } finally { $command.Dispose() }
+        } finally { $key.Dispose() }
+    } catch {
+        if (!$Repair) { Remove-StudioProtocol $Layout -AllowPartial }
+        throw
+    }
+}
+
+function New-StudioShortcutFile($Layout, [string] $Path) {
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
     $shortcut.TargetPath = $Layout.Executable
     $shortcut.WorkingDirectory = $Layout.Folder
     $shortcut.Description = $Layout.Label
     $shortcut.Save()
-    Assert-StudioIntegration $Layout $true
 }
 
-function Unregister-StudioIntegration($Layout) {
+function Register-StudioIntegration($Layout) {
     if ($Layout.Sandbox) { return }
-    Assert-StudioIntegration $Layout $true
-    $reg = [Microsoft.Win32.Registry]::CurrentUser
-    foreach ($suffix in @('\shell\open\command', '\shell\open', '\shell', '')) {
-        $reg.DeleteSubKey($Layout.Key + $suffix)
+    $draft = Get-StudioPath ($Layout.Shortcut + '.' + [guid]::NewGuid().ToString('N') + '.lnk')
+    $published = $false
+    New-StudioProtocol $Layout
+    try {
+        New-StudioShortcutFile $Layout $draft
+        $hash = (Get-FileHash -LiteralPath $draft).Hash
+        if (Test-Path -LiteralPath $Layout.Shortcut) { throw 'Start menu shortcut conflict.' }
+        [IO.File]::Move($draft, $Layout.Shortcut, $false)
+        $published = $true
+        Assert-StudioIntegration $Layout $true
+    } catch {
+        try {
+            if ($published -and (Get-FileHash -LiteralPath (Get-StudioPath $Layout.Shortcut)).Hash -ceq $hash) {
+                [IO.File]::Delete($Layout.Shortcut)
+            }
+        } finally { Remove-StudioProtocol $Layout }
+        throw
+    } finally {
+        if (!$published -and [IO.File]::Exists($draft)) { [IO.File]::Delete($draft) }
     }
-    Remove-Item -LiteralPath $Layout.Shortcut
+}
+
+function Unregister-StudioIntegration($Layout, [string] $ShortcutHash) {
+    if ($Layout.Sandbox) { return }
+    try {
+        Remove-StudioProtocol $Layout
+        if ((Get-FileHash -LiteralPath (Get-StudioPath $Layout.Shortcut)).Hash -cne $ShortcutHash) {
+            throw 'Start menu shortcut changed during removal.'
+        }
+        [IO.File]::Delete($Layout.Shortcut)
+    } catch {
+        New-StudioProtocol $Layout -Repair
+        throw
+    }
+}
+
+function Install-StudioStage($Layout, [string] $Stage, [string] $Previous, [bool] $Upgrading) {
+    $target = $Layout.Folder
+    if ($Upgrading) {
+        Assert-StudioOwned $Layout $target
+        [IO.Directory]::Move($target, $Previous)
+    }
+    try { [IO.Directory]::Move($Stage, $target) }
+    catch {
+        if ($Upgrading) { [IO.Directory]::Move($Previous, $target) }
+        throw
+    }
+    if ($Upgrading) { Remove-StudioPayload $Layout $Previous }
+    else {
+        try { Register-StudioIntegration $Layout }
+        catch {
+            Remove-StudioPayload $Layout $target
+            throw
+        }
+    }
+}
+
+function Uninstall-StudioPayload($Layout, [string] $Previous) {
+    Assert-StudioOwned $Layout $Layout.Folder
+    $shortcutHash = if (!$Layout.Sandbox) { (Get-FileHash -LiteralPath (Get-StudioPath $Layout.Shortcut)).Hash }
+    Assert-StudioIntegration $Layout $true
+    # Move the entire verified installation first so failures before teardown are reversible.
+    [IO.Directory]::Move($Layout.Folder, $Previous)
+    try {
+        Assert-StudioOwned $Layout $Previous
+        Unregister-StudioIntegration $Layout $shortcutHash
+    } catch {
+        [IO.Directory]::Move($Previous, $Layout.Folder)
+        throw
+    }
+    Remove-StudioPayload $Layout $Previous
 }

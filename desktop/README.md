@@ -90,6 +90,6 @@ foreach ($hostName in 'Wpf','Avalonia') {
 Get-ChildItem "$out/packages" -Recurse -File
 ```
 
-The packaging check compares UI inventories, inspects native resource manifests, rejects unexpected payloads and exercises file-only installation for WPF and Avalonia. The `--smoke` mode ignores local connections. It checks disconnected startup, disabled live access, setup guidance, theme and zoom. It can be skipped on headless runners or for a missing WebView2 runtime. Verify all three on an interactive machine before distribution.
+The packaging check compares UI inventories, inspects native resource manifests, rejects unexpected payloads and exercises file-only installation for WPF and Avalonia. The `--smoke` mode ignores local connections. It checks disconnected startup, disabled live access, setup guidance, theme and zoom. With `-Smoke`, a missing interactive desktop or WebView2 runtime stops packaging. Desktop CI requires all three startup checks to pass before publishing.
 
 The workflow audits locked dependencies and runs CodeQL for C#, JavaScript/TypeScript and GitHub Actions. Build and scan jobs must pass before publishing three ZIPs and checksums as Actions artifacts for 14 days. Scheduled scans do not publish. No tenant credentials, customer configuration, signing service or live endpoint is needed in CI.

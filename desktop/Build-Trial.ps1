@@ -15,6 +15,7 @@ param(
 )
 
 . "$PSScriptRoot/packaging/Studio.Package.ps1"
+. "$PSScriptRoot/packaging/Build.Policy.ps1"
 if (!$IsWindows) { throw 'Build the Windows trial on Windows.' }
 
 # Keep order and timestamps stable across repackaging of the same publish outputs.
@@ -51,7 +52,7 @@ $targets = foreach ($name in 'Wpf', 'Avalonia') {
         Name = $name
         Folder = $folder
         Archive = $archive
-        Files = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+        Files = $null
     }
 }
 
@@ -73,28 +74,12 @@ if (!$PackageOnly) {
 $viewerHash = if (!$PackageOnly) { Get-StudioInventory (Join-Path $PSScriptRoot 'ui/dist') }
 foreach ($target in $targets) {
     $folder = $target.Folder
-    foreach ($file in Get-StudioEntries $folder) {
-        if ($file.Name -match '^(\.studio-owned|\.studio-integration\.json|\.git|node_modules|\.env.*|secrets\.json)$|\.(pfx|p12|pem|key|db|sqlite|lnk)$') {
-            throw "Unexpected publish content: $($file.Name)"
-        }
-        if (!$file.PSIsContainer) {
-            $relative = [IO.Path]::GetRelativePath($folder, $file.FullName).Replace('\', '/')
-            $target.Files.Add("app/$relative", $file.FullName)
-        }
-    }
+    $target.Files = Get-StudioArchiveFiles $target.Name $folder
     if ((Get-StudioPublishedHost $folder) -cne $target.Name) { throw "Wrong Studio host in $folder." }
-    $deps = Get-Content -LiteralPath (Join-Path $folder "Studio.$($target.Name).deps.json") -Raw | ConvertFrom-Json
-    if ($deps.runtimeTarget.name -notlike '*/win-x64' -or !$target.Files.ContainsKey('app/coreclr.dll')) {
-        throw "Expected a self-contained Windows x64 publish in $folder."
-    }
+    Assert-StudioRuntime $target.Name $folder
     $hash = Get-StudioInventory (Join-Path $folder 'wwwroot')
     if (!$viewerHash) { $viewerHash = $hash }
     if ($hash -cne $viewerHash) { throw 'The published viewer files differ. Rebuild both hosts together.' }
-    foreach ($script in 'README.md', 'Studio.Package.ps1', 'Install-Studio.ps1', 'Uninstall-Studio.ps1', 'Test-StudioPackage.ps1') {
-        $path = Get-StudioPath (Join-Path $PSScriptRoot "packaging/$script")
-        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing packaging file $script." }
-        $target.Files.Add("packaging/$script", $path)
-    }
 }
 
 foreach ($target in $targets) {

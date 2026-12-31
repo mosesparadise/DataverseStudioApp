@@ -144,6 +144,8 @@ jobs:
           }
       - name: Publish Electron with its self-contained .NET host
         run: ./desktop/electron/Build-Electron.ps1 -OutputRoot "$PWD/artifacts/desktop-ci"
+      - name: Verify packaging policy and failure recovery with isolated fixtures
+        run: ./desktop/packaging/Test-StudioPackaging.ps1 -Sandbox "$PWD/artifacts/desktop-ci/sandbox"
       - name: Check host contents, sandboxed installation and disconnected startup
         run: ./desktop/CI-Package.ps1 -OutputRoot "$PWD/artifacts/desktop-ci" -Smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

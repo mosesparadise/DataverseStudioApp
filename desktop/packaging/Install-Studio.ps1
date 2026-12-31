@@ -44,17 +44,5 @@ $marker = "$($layout.Scheme)|$($layout.Sandbox)|$(Get-StudioInventory $stage)"
 [IO.File]::WriteAllText((Join-Path $stage '.studio-owned'), $marker)
 Assert-StudioOwned $layout $stage
 
-# Keep the shortcut and protocol stable across upgrades. Never overwrite an existing folder.
-if ($upgrading) {
-    Assert-StudioOwned $layout $target
-    [IO.Directory]::Move($target, $previous)
-}
-try {
-    [IO.Directory]::Move($stage, $target)
-} catch {
-    if ($upgrading -and !(Test-Path -LiteralPath $target)) { [IO.Directory]::Move($previous, $target) }
-    throw
-}
-if ($upgrading) { Remove-StudioPayload $layout $previous }
-else { Register-StudioIntegration $layout }
+Install-StudioStage $layout $stage $previous $upgrading
 $layout

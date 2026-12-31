@@ -23,6 +23,8 @@ The hosts can coexist. Each gets a directory under `%LOCALAPPDATA%\Programs`, a 
 
 The installer refuses unrecognized or modified installations. Keep user files outside the program directory. If a check fails, preserve unexpected files and resolve the conflict before retrying. The inventory checks accidental changes. It cannot verify the publisher or replace signature checks. No certificate, trust policy or system runtime is installed.
 
+If registration fails, the installer tries to undo its own changes and restore the previous version. If a file, shortcut or protocol changed during the operation, recovery can stop to protect that change. Keep any staging or backup folders until you have inspected the conflict. Do not discard your previous version until you have verified the installation.
+
 ## Remove one host
 
 ```powershell
