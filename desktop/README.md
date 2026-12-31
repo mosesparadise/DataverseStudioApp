@@ -1,6 +1,6 @@
 # Dataverse Studio for Windows
 
-[Specification](../specs/009-saved-environments/spec.md) · [Workflow](../.github/workflows/desktop.yml) · [Web developer guide](../docs/Developer-Guide.md)
+[Authentication choices](../specs/010-authentication-choices/spec.md) · [Saved environments](../specs/009-saved-environments/spec.md) · [Workflow](../.github/workflows/desktop.yml) · [Web developer guide](../docs/Developer-Guide.md)
 
 WPF, Avalonia and Electron open the same read-only trace explorer. Each app starts disconnected and reads configuration for the current Windows user. No example environment, sample records or login is included. The apps run independently of the Studio web server.
 
@@ -14,11 +14,9 @@ These are unsigned development builds. Download the host artifact from a success
 
 ## Connect to your environment
 
-Open **Connect with a connection string**. Enter your commercial Dataverse Online URL and an approved client ID, or paste one line such as the following into the native Windows prompt.
+Choose **Add environment**. Select **Microsoft account** for the Windows account picker or **Microsoft in browser** for browser sign-in. For an application user, choose **Client secret**, **Installed certificate** or **PFX file**. Enter the commercial Dataverse Online URL and approved client ID in the native Windows dialog. Leave the resource tenant ID empty for automatic discovery. **Paste a connection string** is available for existing configurations.
 
-```text
-AuthType=OAuth;Url=https://<org>.crm.dynamics.com;ClientId=<desktop-client-guid>
-```
+For the two Microsoft options, Studio suggests an editable desktop client ID from an optional local file at `%LOCALAPPDATA%\DataverseStudio.Desktop\shared\public-client-id.txt`. The file should contain only the approved public client GUID in hyphenated form. If the file is absent, Studio suggests a client only when exactly one distinct public desktop ID exists in the saved list. An invalid file leaves the field blank. Service principal IDs and trial settings never supply this suggestion. Keep the file outside the checkout and packages.
 
 Choose the trace access level and whether to save the environment. Review the target and sign in. See [Connect.md](Connect.md) for Microsoft, client secret, installed certificate and PFX examples, troubleshooting and switching environments. The same guide ships in each ZIP. No setup script is required.
 

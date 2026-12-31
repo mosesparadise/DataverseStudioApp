@@ -384,4 +384,6 @@ desktop/**/environment.json
 desktop/**/environments.bin*
 desktop/**/identity/*.bin
 desktop/**/OAuth-test.txt
+desktop/**/public-client-id.txt
+desktop/**/environment-url.txt
 *.p12

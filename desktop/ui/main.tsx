@@ -4,7 +4,7 @@ import {Btn, Copy, Dialog, Empty, Facts, Heading, Notice, Tool} from '../../src/
 import {Icon, Logo, type SymbolName} from '../../src/Studio.Client/src/Icon'
 import type {Page, TraceApi} from '../../src/Studio.Client/src/contracts'
 import {Workspace} from '../../src/Studio.Client/src/Workspace'
-import {accessNote, ConnectionDialog, ConnectionStringAction, EnvironmentHint, Landing, level, RemoveEnvironment, SavedEnvironments} from './Access'
+import {accessNote, AddEnvironment, ConnectionDialog, EnvironmentHint, Landing, level, RemoveEnvironment, SavedEnvironments} from './Access'
 import {LoadedRows} from './LoadedRows'
 import {invoke, listen, type Commit, type DesktopState, type DesktopWorkspace} from './host'
 import {smoke} from './smoke'
@@ -250,7 +250,7 @@ function Studio({initial}: {initial: DesktopState}) {
                     {page === 'Environments' && <>
                         <Heading area="Workspace" title="Environments" description="Review your identity or connect to a different environment.">
                             <Btn icon="shield" onClick={account} disabled={busy}>Connect an identity</Btn>
-                            <ConnectionStringAction state={state} active={active} commit={commit} busy={busy} failed={failed} primary/>
+                            <AddEnvironment state={state} active={active} commit={commit} busy={busy} primary/>
                         </Heading>
                         <div className="live-columns">{state.workspaces.map(w => <section className="surface live-box" key={w.id}>
                             <div className="eyebrow">DATAVERSE · READ-ONLY</div>
@@ -305,7 +305,7 @@ function Studio({initial}: {initial: DesktopState}) {
             <p>Switching closes the current investigation after Studio verifies access to the next environment.</p>
             {issue && <Notice danger>{issue}</Notice>}
             <SavedEnvironments state={state} active={active} commit={commit} busy={busy}/>
-            <ConnectionStringAction state={state} active={active} commit={commit} busy={busy} failed={failed}/>
+            <AddEnvironment state={state} active={active} commit={commit} busy={busy}/>
         </Dialog>}
         {overlay === 'connect' && <ConnectionDialog state={state} active={active} commit={commit} busy={busy} close={close}/>}
         {(overlay === 'share' || overlay === 'open') && <Dialog title={overlay === 'share' ?

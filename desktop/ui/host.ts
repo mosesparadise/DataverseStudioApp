@@ -1,6 +1,7 @@
 import type {Workspace} from '../../src/Studio.Client/src/contracts'
 
 export type Connection = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret' | 'reconnect' | 'connectionString' | 'saved'
+export type SetupMethod = Exclude<Connection, 'saved' | 'reconnect' | 'connectionString'>
 export type SavedEnvironment = {
     id: string
     name: string
@@ -38,7 +39,7 @@ export type DesktopState = {
 export type Commands = {
     session: {}
     select: {scope: string}
-    connect: {scope?: string; environmentId?: string; method: Connection; remember: boolean; live: true}
+    connect: {scope?: string; environmentId?: string; method: Connection; setupMethod?: SetupMethod; remember: boolean; live: true}
     removeEnvironment: {scope?: string; environmentId?: string}
     forget: {live: true; scope?: string; environmentId?: string}
     resolve: {link: string}

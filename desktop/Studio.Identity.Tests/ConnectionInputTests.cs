@@ -13,6 +13,51 @@ public class ConnectionInputTests
     private const string Common = $"Url={Origin};ClientId={Client};";
 
     [Theory]
+    [InlineData("microsoft")]
+    [InlineData("browser")]
+    [InlineData("secret")]
+    [InlineData("installed")]
+    [InlineData("pfx")]
+    public async Task GuidedSetupUsesOnlyTheSelectedMethodAndPublicFields(string method)
+    {
+        using var input = ConnectionInput.FromFields(" " + Origin + "/ ", Client, method, " " + Tenant,
+            "  Developer  ", "Classify", true);
+        Assert.Equal(method, input.Method);
+        Assert.Null(input.Credential);
+        Assert.Equal("Developer", input.DisplayName);
+        Assert.True(input.RememberEnvironment);
+        Assert.False(input.RememberSignIn);
+        var target = await DesktopIdentity.ResolveAsync(input, default);
+        var personal = method is "microsoft" or "browser";
+        Assert.Equal(new Uri(Origin), target.Origin);
+        Assert.Equal(Guid.Parse(Tenant), target.TenantId);
+        Assert.Equal(personal ? Guid.Parse(Client) : Guid.Empty, target.PublicClientId);
+        Assert.Equal(personal ? Guid.Empty : Guid.Parse(Client), target.ApplicationId);
+        Assert.Equal("Classify", target.AccessLevel);
+        using var discover = ConnectionInput.FromFields(Origin, Client, method, "", "", "Metadata", false);
+        Assert.Null(discover.TenantId);
+        Assert.Null(discover.OrganizationId);
+        Assert.False(discover.RememberEnvironment);
+    }
+
+    [Theory]
+    [InlineData(Common + "ClientSecret=private-marker", Client, "secret", "")]
+    [InlineData(Origin + "/?secret=private-marker", Client, "secret", "")]
+    [InlineData(Origin + "\n", Client, "browser", "")]
+    [InlineData(Origin, Client + ";Secret=private-marker", "secret", Tenant)]
+    [InlineData(Origin, Client, "secret", Tenant + ";Secret=private-marker")]
+    [InlineData(Origin, Client, "saved", "")]
+    [InlineData(Origin, Client, "connectionString", "")]
+    [InlineData(Origin, "", "microsoft", "")]
+    public void GuidedFieldsCannotSupplyCredentialsOrChangeTheChosenMethod(
+        string url, string client, string method, string tenant)
+    {
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            ConnectionInput.FromFields(url, client, method, tenant, "", "Metadata", true));
+        Assert.DoesNotContain("private-marker", failure.ToString());
+    }
+
+    [Theory]
     [InlineData("Url", "ClientId")]
     [InlineData("Server", "AppId")]
     [InlineData("ServiceUri", "ApplicationId")]

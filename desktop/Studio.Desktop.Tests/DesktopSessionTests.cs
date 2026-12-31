@@ -56,6 +56,7 @@ public sealed partial class DesktopSessionTests
         private SavedEnvironmentInfo? Selected => Catalog.Find(e => e.Host == Current?.ResourceOrigin.Host);
         public Guid? SelectedEnvironmentId => Selected?.Id;
         public (Guid Id, string Method, bool Remember)? LastSavedAttempt { get; private set; }
+        public string? LastSetupMethod { get; private set; }
         public TaskCompletionSource? DelayConnect { get; set; }
         public bool FailToConnect { get; set; }
         public bool FailToSignOut { get; set; }
@@ -113,6 +114,13 @@ public sealed partial class DesktopSessionTests
             var target = item.Host == Environment.ResourceOrigin.Host ? Environment : Other;
             NextChoice = (target, true);
             return new(new(target, User, "all"), Marker, "Saved reader", DateTimeOffset.MaxValue, item.Application);
+        }
+
+        public Task<LiveAccess> SetupAsync(nint owner, string setupMethod, CancellationToken ct)
+        {
+            Assert.Equal((nint)1, owner);
+            LastSetupMethod = setupMethod;
+            return ConnectAsync(owner, "connectionString", false, ct);
         }
 
         public Task<LiveAccess> ConnectAsync(nint owner, string method, bool remember, CancellationToken ct)
@@ -378,6 +386,64 @@ public sealed partial class DesktopSessionTests
     }
 
     [Theory]
+    [InlineData("microsoft")]
+    [InlineData("browser")]
+    [InlineData("secret")]
+    [InlineData("installed")]
+    [InlineData("pfx")]
+    public async Task NewEnvironmentPresetReachesTheNativePromptWithNoSavedTarget(string setupMethod)
+    {
+        using var f = new Fixture();
+        f.Identity.Current = null;
+        f.Identity.NextChoice = (Environment, true);
+        var body = new { method = "connectionString", setupMethod, live = true, remember = false };
+        var result = await f.Call("connect", body);
+        Assert.Equal(setupMethod, f.Identity.LastSetupMethod);
+        Assert.True(result.GetProperty("savedEnvironment").GetBoolean());
+        Assert.Equal(Org, result.GetProperty("workspaces")[0].GetProperty("organizationId").GetGuid());
+        var scope = result.GetProperty("active").GetGuid();
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect", body));
+        Assert.Equal(1, f.Identity.Prompts);
+        f.Identity.NextChoice = (Other, false);
+        var next = await f.Call("connect", new { body.method, body.setupMethod, body.live, body.remember, scope });
+        Assert.Equal(Other.OrganizationId, next.GetProperty("workspaces")[0].GetProperty("organizationId").GetGuid());
+        Assert.NotEqual(scope, next.GetProperty("active").GetGuid());
+        Assert.Equal(2, f.Identity.Prompts);
+        Assert.Null(f.Identity.LastSavedAttempt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManagedAndSmokeSessionsCannotOpenPresetSetup(bool automation)
+    {
+        using var f = new Fixture(automation: automation);
+        f.Identity.ConfigLocked = !automation;
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect",
+            new { method = "connectionString", setupMethod = "browser", live = true, remember = false }));
+        Assert.Equal(0, f.Identity.Prompts);
+    }
+
+    [Fact]
+    public async Task SetupPresetCannotTargetAnotherCommandOrSavedConnection()
+    {
+        using var f = Catalog();
+        const string setupMethod = "microsoft";
+        foreach (var method in new[] { "microsoft", "secret", "reconnect", "browser", "installed", "pfx" })
+            await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect", new { method, setupMethod, live = true, remember = false }));
+        foreach (var method in new[] { "saved", "connectionString", "browser" })
+            await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect",
+                new { method, setupMethod, live = true, remember = false, environmentId = Personal.Id }));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("forget", new { setupMethod, live = true }));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment", new { setupMethod }));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("session", new { setupMethod }));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("signout", new { setupMethod }));
+        Assert.Equal(0, f.Identity.Prompts);
+        Assert.Null(f.Identity.LastSavedAttempt);
+        Assert.Empty(f.Api.Requests);
+    }
+
+    [Theory]
     [InlineData("connectionString")]
     [InlineData("url")]
     [InlineData("tenantId")]
@@ -406,6 +472,12 @@ public sealed partial class DesktopSessionTests
     [InlineData("""{"method":"connectionString","remember":false,"live":true,"scope":null}""")]
     [InlineData("""{"method":"microsoft","method":"connectionString","remember":false,"live":true}""")]
     [InlineData("""{"method":"connectionString","remember":true,"remember":false,"live":true}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":null}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":42}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":"saved"}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":"microsoft","setupMethod":"browser"}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":"pfx","certificatePath":"private"}""")]
+    [InlineData("""{"method":"connectionString","remember":true,"live":true,"setupMethod":"secret"}""")]
     public async Task MalformedSetupRequestsNeverReachThePrompt(string request)
     {
         using var f = new Fixture();

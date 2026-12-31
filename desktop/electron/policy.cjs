@@ -42,12 +42,13 @@ function allowPermission(window, web, permission, details) {
 
 // Only the native process handles authentication. A connection request describes
 // the method, never the credential, a certificate path or a target URL.
-const methods = new Set(['microsoft', 'browser', 'pfx', 'installed', 'secret', 'reconnect', 'connectionString', 'saved'])
+const setupMethods = new Set(['microsoft', 'browser', 'pfx', 'installed', 'secret'])
+const methods = new Set([...setupMethods, 'reconnect', 'connectionString', 'saved'])
 const fields = {
     session: [], ready: [], signout: [], confirm: [], cancel: [],
     select: ['scope'], resolve: ['link'], share: ['scope', 'traceId'],
     removeEnvironment: ['scope', 'environmentId'], forget: ['scope', 'environmentId', 'live'],
-    connect: ['scope', 'environmentId', 'method', 'remember', 'live'],
+    connect: ['scope', 'environmentId', 'method', 'setupMethod', 'remember', 'live'],
     search: ['scope', 'from', 'to', 'requestId', 'classify', 'typeName', 'entity', 'message', 'mode',
         'minDepth', 'maxDepth', 'minDurationMs', 'stepId'],
     open: ['scope', 'correlationId', 'traceId', 'classify'],
@@ -79,6 +80,8 @@ function requestJSON(message, smoke) {
     if (action === 'detail' && !['messageblock', 'exceptiondetails'].includes(body.field)) return
     if (action === 'connect') {
         if (!methods.has(body.method) || body.live !== true || typeof body.remember !== 'boolean') return
+        if (Object.hasOwn(body, 'setupMethod') &&
+            (body.method !== 'connectionString' || !setupMethods.has(body.setupMethod))) return
         if (body.method === 'saved' && (!Object.hasOwn(body, 'environmentId') || body.remember)) return
         if (['connectionString', 'reconnect'].includes(body.method) &&
             (Object.hasOwn(body, 'environmentId') || body.remember)) return

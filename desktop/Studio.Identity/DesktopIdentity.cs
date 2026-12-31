@@ -24,6 +24,8 @@ public sealed record SavedEnvironmentInfo(Guid Id, string Name, string Host, Gui
 
 public interface IDesktopIdentity : IDisposable
 {
+    Task<LiveAccess> SetupAsync(nint owner, string setupMethod, CancellationToken ct)
+        => throw new InvalidOperationException();
     IReadOnlyList<SavedEnvironmentInfo> Environments => [];
     Guid? SelectedEnvironmentId => null;
     string? StorageWarning => null;
@@ -270,10 +272,17 @@ public sealed class DesktopIdentity : IDesktopIdentity
     public Task<LiveAccess> ConnectAsync(nint owner, string method, bool remember, CancellationToken ct)
         => ConnectCoreAsync(owner, null, method, remember, ct);
 
+    public Task<LiveAccess> SetupAsync(nint owner, string setupMethod, CancellationToken ct)
+    {
+        if (!ConnectionInput.IsSetupMethod(setupMethod)) throw new InvalidOperationException("Choose a sign-in method.");
+        return ConnectCoreAsync(owner, null, "connectionString", false, ct, setupMethod);
+    }
+
     public Task<LiveAccess> ConnectSavedAsync(nint owner, Guid environmentId, string method, bool remember, CancellationToken ct)
         => ConnectCoreAsync(owner, environmentId, method, remember, ct);
 
-    private Task<LiveAccess> ConnectCoreAsync(nint owner, Guid? id, string method, bool remember, CancellationToken ct) =>
+    private Task<LiveAccess> ConnectCoreAsync(nint owner, Guid? id, string method, bool remember, CancellationToken ct,
+        string? setupMethod = null) =>
         RunAsync(async token =>
         {
             var setup = method == "connectionString";
@@ -283,8 +292,9 @@ public sealed class DesktopIdentity : IDesktopIdentity
                 quick && (id == null || remember))
                 throw new InvalidOperationException("This connection method is not available.");
             IdentityPrompt.RequireOwner(owner);
+            var suggestedClient = setupMethod is "microsoft" or "browser" ? catalog.SuggestPublicClient() : null;
             using var input = setup
-                ? await IdentityPrompt.RunAsync(owner, window => ConnectionPrompt.Show(window, token), token)
+                ? await IdentityPrompt.RunAsync(owner, window => ConnectionPrompt.Show(window, token, setupMethod, suggestedClient), token)
                 : null;
             var entry = setup ? null : id is Guid key ? catalog.Get(key) :
                 SelectedEnvironmentId is Guid current ? catalog.Get(current) : null;

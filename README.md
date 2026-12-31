@@ -8,7 +8,7 @@ Start from a clean checkout, verify the app without a Dataverse account, run foc
 
 [Build, configure and run the desktop apps](desktop/README.md) · [Live desktop specification](specs/007-live-desktop/spec.md) · [Original Windows comparison](specs/006-desktop-host-comparison/results.md)
 
-WPF, Avalonia and Electron share the trace viewer and read-only Dataverse client. Each Windows x64 app starts disconnected. [Paste a connection string or enter an environment URL and client ID](desktop/Connect.md) to sign in and investigate real correlations. Save multiple environments once for all three apps, optionally remember sign-in with Windows protection, and switch from the environment menu. Temporary connections remain available. Masked messages and exception details require an explicit local setting and Dataverse permission. Desktop CI checks and packages all three hosts separately from the web application.
+WPF, Avalonia and Electron share the trace viewer and read-only Dataverse client. Each Windows x64 app starts disconnected. Choose [**Add environment**](desktop/Connect.md) to sign in through Windows or a browser, use a client secret, select an installed certificate or open a PFX file. Pasting a connection string is optional. Save multiple environments once for all three apps, optionally remember sign-in with Windows protection, and switch from the environment menu. Temporary connections remain available. Masked messages and exception details require an explicit local setting and Dataverse permission. Desktop CI checks and packages all three hosts separately from the web application.
 
 ## Live development application
 

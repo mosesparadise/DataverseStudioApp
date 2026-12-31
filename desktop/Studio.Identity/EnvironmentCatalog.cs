@@ -31,6 +31,27 @@ internal sealed class EnvironmentCatalog(string directory)
     private static readonly byte[] Purpose = "Studio.Desktop|catalog|v1"u8.ToArray();
     internal string FilePath { get; } = Path.Combine(directory, "environments.bin");
 
+    // An editable suggestion for interactive sign-in only. Never infer a client
+    // from an application credential, another tenant's URL, or trial settings.
+    internal string? SuggestPublicClient()
+    {
+        try
+        {
+            var path = Path.Combine(directory, "public-client-id.txt");
+            if (File.Exists(path))
+            {
+                if (new FileInfo(path).Length > 128) return null;
+                return Guid.TryParseExact(File.ReadAllText(path).Trim(), "D", out var id) && id != Guid.Empty
+                    ? id.ToString("D") : null;
+            }
+            var clients = List().Select(e => e.Profile.PublicClientId).Where(id => id != Guid.Empty)
+                .Distinct().Take(2).ToArray();
+            return clients.Length == 1 ? clients[0].ToString("D") : null;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        { return null; }
+    }
+
     private FileStream Enter()
     {
         Directory.CreateDirectory(directory);

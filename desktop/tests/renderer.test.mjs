@@ -127,7 +127,7 @@ async function mount(t, host = makeHost()) {
 const button = (root, name) => root.getByRole('button', {name, exact: typeof name === 'string'})
 
 // A native setup dialog returns only its verified state. The renderer never sees the pasted input.
-function setupHost({locked = false} = {}) {
+function setupHost({locked = false, choices = []} = {}) {
     const calls = []
     let saved = null, current = locked ? 'Managed' : null, scope = null, attempts = 0
     const state = () => ({
@@ -153,7 +153,9 @@ function setupHost({locked = false} = {}) {
         }
         if (action === 'connect') {
             assert.equal(locked, false)
-            assert.deepEqual(body, {method: 'connectionString', live: true, remember: false, ...expectedScope})
+            const setupMethod = choices[attempts]
+            assert.deepEqual(body, {method: 'connectionString', live: true, remember: false,
+                ...(setupMethod ? {setupMethod} : {}), ...expectedScope})
             current = ++attempts === 1 ? (saved = 'Saved target') : 'Temporary target'
             scope = id(100 + attempts)
             return state()
@@ -169,29 +171,64 @@ function setupHost({locked = false} = {}) {
     }}
 }
 
+test('Add environment offers all authentication methods and passes only a method hint to the native dialog',
+    {timeout: 30000}, async t => {
+    const choices = [
+        ['Microsoft account', 'microsoft'], ['Microsoft in browser', 'browser'], ['Client secret', 'secret'],
+        ['Installed certificate', 'installed'], ['PFX file', 'pfx'], ['Paste a connection string', undefined]
+    ]
+    const {page, calls, errors} = await mount(t, setupHost({choices: choices.map(([, method]) => method)}))
+    const add = button(page, 'Add environment')
+    const dialog = page.getByRole('dialog', {name: 'Add environment', exact: true})
+    await add.click()
+    for (const [label] of choices) await button(dialog, label).waitFor()
+    assert.equal(await dialog.locator('input, textarea, select').count(), 0)
+    for (const width of [360, 760, 1024, 1450]) {
+        await page.setViewportSize({width, height: width === 360 ? 480 : 850})
+        assert.equal(await dialog.locator('.modal-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state: 'hidden'})
+    assert.ok(calls.every(c => c.action !== 'connect'))
+    for (const [label] of choices) {
+        await add.click()
+        await button(dialog, label).click()
+        await dialog.waitFor({state: 'hidden'})
+        await button(page, 'Environments').click()
+    }
+    assert.equal(calls.filter(c => c.action === 'connect').length, choices.length)
+    assert.deepEqual(errors, [])
+})
+
 test('first connection, session-only switch, removal and sign-out use native commands without credentials', {timeout: 30000}, async t => {
     const {page, calls, errors} = await mount(t, setupHost())
-    const setup = button(page, 'Connect with a connection string')
+    const setup = button(page, 'Add environment')
+    const paste = button(page, 'Paste a connection string')
     const remove = button(page, 'Remove saved environment')
     const environments = button(page, 'Environments')
     const signedOut = page.getByRole('heading', {name: 'Connect to Dataverse'})
     await signedOut.waitFor()
     assert.ok(await setup.isEnabled())
     assert.equal(await page.locator('input, textarea').count(), 0)
+    await setup.click()
     await page.getByText('Connection string examples').click()
     assert.deepEqual((await page.locator('details code').allTextContents()).map(s => s.split(';')[0]),
         ['AuthType=OAuth', 'AuthType=ClientSecret', 'AuthType=Certificate'])
     assert.ok(calls.every(c => c.action === 'session' || c.action === 'ready'))
-    await setup.click()
+    await paste.click()
     await environments.click()
     await page.getByRole('heading', {name: 'Saved target'}).waitFor()
     await setup.click()
+    await paste.click()
     await environments.click()
     await page.getByRole('heading', {name: 'Temporary target'}).waitFor()
     await page.getByText('Session only.', {exact: true}).waitFor()
     await button(page.locator('main'), 'Connect an identity').click()
     const dialog = page.getByRole('dialog', {name: 'Connect an identity'})
-    await button(dialog, 'Connect with a connection string').waitFor()
+    await button(dialog, 'Add environment').click()
+    const choose = page.getByRole('dialog', {name: 'Add environment', exact: true})
+    await button(choose, 'Microsoft account').waitFor()
+    await button(choose, 'Close dialog').click()
     await dialog.getByLabel('Sign-in method').selectOption('secret')
     await dialog.getByText(/Save the environment first/).waitFor()
     assert.equal(await dialog.getByRole('checkbox').count(), 0)
@@ -202,6 +239,7 @@ test('first connection, session-only switch, removal and sign-out use native com
     await button(page, 'Cancel').click()
     assert.equal(calls.filter(c => c.action === 'removeEnvironment').length, 0)
     await setup.click()
+    await paste.click()
     await environments.click()
     await remove.click()
     const confirmation = page.getByRole('dialog', {name: 'Remove saved environment?'})
@@ -220,7 +258,7 @@ test('managed launch settings do not allow native environment changes', async t 
     await button(page, 'Sign in to Managed').waitFor()
     await button(page, 'Other sign-in options').click()
     await page.getByRole('dialog', {name: 'Connect an identity'}).waitFor()
-    assert.equal(await page.locator('[data-test=connection-string]').count(), 0)
+    assert.equal(await page.locator('[data-test=add-environment]').count(), 0)
     assert.equal(await button(page, 'Remove saved environment').count(), 0)
     assert.ok(calls.every(c => c.action === 'session' || c.action === 'ready'))
     assert.deepEqual(errors, [])
@@ -314,6 +352,13 @@ test('the saved list refreshes, searches and switches by ID while preserving the
     assert.equal(await list.getByRole('listitem').count(), 1)
     await button(item('sales-west'), 'Reconnect Sales').click()
     const switcher = button(page, 'Switch environment')
+    await switcher.click()
+    const switchDialog = page.getByRole('dialog', {name: 'Switch environment'})
+    await button(switchDialog, 'Add environment').click()
+    const chooseDialog = page.getByRole('dialog', {name: 'Add environment', exact: true})
+    await button(chooseDialog, 'Client secret').waitFor()
+    await button(chooseDialog, 'Close dialog').click()
+    await button(switchDialog, 'Close dialog').click()
     await switcher.waitFor()
     const lastConnect = () => calls.findLast(c => c.action === 'connect').body
     assert.deepEqual(lastConnect(), {environmentId: id(40), live: true, method: 'saved', remember: false})

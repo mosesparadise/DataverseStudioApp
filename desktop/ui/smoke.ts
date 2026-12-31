@@ -18,13 +18,10 @@ export async function smoke(initial: DesktopState) {
             !initial.environments?.length && !initial.selectedEnvironmentId && !initial.remembered && !initial.savedEnvironment && !initial.environmentName && !initial.savedEnvironmentName &&
             !document.querySelector('input, textarea') &&
             !Object.keys(initial).some(key => /password|secret|token|credential|privatekey/i.test(key)))
-        const setup = document.querySelector<HTMLDetailsElement>('[data-test=setup] details')
-        const instructions = setup?.querySelector('summary')
-        instructions?.click()
-        await settle()
-        check('setupGuidance', setup?.open && setup.querySelector('code')?.textContent?.includes('AuthType=OAuth'))
-        instructions?.click()
-        check('signInDisabled', document.querySelector<HTMLButtonElement>('[data-test=connection-string]')?.disabled &&
+        const setup = document.querySelector('[data-test=setup]')?.textContent
+        check('setupGuidance', setup?.includes('Microsoft') && setup.includes('service principal') &&
+            setup.includes('certificate') && setup.includes('connection string'))
+        check('signInDisabled', document.querySelector<HTMLButtonElement>('[data-test=add-environment]')?.disabled &&
             !document.querySelector('[data-test=sign-in]'))
         const theme = document.documentElement.dataset.theme
         const toggle = document.querySelector<HTMLButtonElement>('button[aria-label="Toggle colour theme"]')

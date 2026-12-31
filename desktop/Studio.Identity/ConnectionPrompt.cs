@@ -18,15 +18,27 @@ internal static class ConnectionPrompt
         }
     }
 
-    internal static ConnectionInput Show(IWin32Window owner, CancellationToken ct)
+    internal static ConnectionInput Show(IWin32Window owner, CancellationToken ct,
+        string? setupMethod = null, string? suggestedClient = null)
     {
         ct.ThrowIfCancellationRequested();
+        var guided = setupMethod != null;
+        var personal = setupMethod is "microsoft" or "browser";
+        var (heading, guidance) = setupMethod switch
+        {
+            "microsoft" => ("Microsoft account", "Use your work or school account. Windows will ask you to choose an account after review."),
+            "browser" => ("Microsoft in browser", "Sign in through your default browser after review, then return to Studio."),
+            "secret" => ("Client secret", "Use the application ID of your Dataverse application user. Enter the secret in the next secure prompt after review."),
+            "installed" => ("Installed certificate", "After review, choose a certificate from your Windows Personal store. The private key stays in the store."),
+            "pfx" => ("PFX certificate", "After review, choose a password-protected PFX or P12 file and enter its password in Windows."),
+            _ => ("Connection string", "Paste one line. Your input stays masked. Use Add environment to choose a different sign-in method.")
+        };
         using var normal = new Font("Segoe UI", 10);
         using var title = new Font("Segoe UI", 16, FontStyle.Bold);
         using var bold = new Font(normal, FontStyle.Bold);
         using var dialog = new Form
         {
-            Text = "Dataverse Studio  ·  Connect to Dataverse",
+            Text = "Dataverse Studio  ·  " + heading,
             ShowIcon = false, ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false,
             FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(588, 620), AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
@@ -35,16 +47,28 @@ internal static class ConnectionPrompt
         var edit = Page();
         var review = Page();
         review.Visible = false;
-        var paste = new MaskedBox
+        TextBox paste = guided ? new TextBox
+        {
+            AccessibleName = "Environment URL", PlaceholderText = "https://yourorg.crm.dynamics.com",
+            AutoCompleteMode = AutoCompleteMode.None, Width = 528, MaxLength = 513, TabIndex = 0
+        } : new MaskedBox
         {
             AccessibleName = "Connection string or environment URL",
             UseSystemPasswordChar = true, ImeMode = ImeMode.Disable, AutoCompleteMode = AutoCompleteMode.None,
             Width = 528, MaxLength = ConnectionInput.MaxLength + 1, TabIndex = 0
         };
-        var client = new TextBox { Width = 528, AccessibleName = "Client ID", MaxLength = 64, TabIndex = 1 };
-        var method = Picker("Sign-in method", 2, "Automatic from connection string", "Microsoft account",
+        var client = new TextBox
+        {
+            Width = 528, AccessibleName = "Client ID", MaxLength = 64, TabIndex = 1,
+            Text = personal ? suggestedClient ?? "" : "",
+            PlaceholderText = guided ? "Application (client) ID from Microsoft Entra" : "Optional if included in your connection string"
+        };
+        using var tenant = new TextBox { Width = 528, AccessibleName = "Resource tenant ID", MaxLength = 64,
+            TabIndex = 2, PlaceholderText = "Discover automatically from Dataverse" };
+        using var method = Picker("Sign-in method", 2, "Automatic from connection string", "Microsoft account",
             "Microsoft in browser", "Client secret", "Installed certificate", "PFX certificate");
-        var label = new TextBox { Width = 528, MaxLength = 81, AccessibleName = "Environment name", TabIndex = 3 };
+        var label = new TextBox { Width = 528, MaxLength = 81, AccessibleName = "Environment name", TabIndex = 3,
+            PlaceholderText = "For example, Development or QA" };
         var access = Picker("Trace access", 4, "Metadata only", "Metadata and exception status",
             "Masked trace messages and exception details");
         var remember = new CheckBox
@@ -56,11 +80,14 @@ internal static class ConnectionPrompt
         error.AccessibleRole = AccessibleRole.Alert;
         error.Visible = false;
         edit.Controls.AddRange([
-            Caption("Connect to Dataverse", Ink, title),
-            Caption("Paste a single-line connection string or an HTTPS environment URL. Your entry stays masked in this window.", Muted),
-            Field("Connection string or environment URL", bold), paste,
-            Field("Client ID  ·  leave blank if included above", bold), client,
-            Field("Sign-in method  ·  defaults to Microsoft for a URL", bold), method,
+            Caption(heading, Ink, title),
+            Caption(guidance, Muted),
+            Field(guided ? "Environment URL" : "Connection string or environment URL", bold), paste,
+            Field(!guided ? "Client ID  ·  leave blank if included above" :
+                !personal ? "Application (client) ID" : suggestedClient == null
+                    ? "Desktop client ID" : "Desktop client ID  ·  suggested, check before continuing", bold), client,
+            Field(guided ? "Resource tenant ID  ·  optional" : "Sign-in method  ·  defaults to Microsoft for a URL", bold),
+            guided ? tenant : method,
             Field("Environment name  ·  optional", bold), label,
             Field("Trace access", bold), access, remember,
             Caption("Saved environments are shared by all three Studio apps for this Windows account. Choose whether to remember sign-in on the next screen.", Muted),
@@ -125,7 +152,10 @@ internal static class ConnectionPrompt
                     1 => "microsoft", 2 => "browser", 3 => "secret", 4 => "installed", 5 => "pfx", _ => null
                 };
                 var level = access.SelectedIndex switch { 1 => "Classify", 2 => "Detail", _ => "Metadata" };
-                var input = ConnectionInput.Parse(paste.Text, client.Text, choice, label.Text, level, remember.Checked);
+                var input = guided
+                    ? ConnectionInput.FromFields(paste.Text, client.Text, setupMethod!, tenant.Text,
+                        label.Text, level, remember.Checked)
+                    : ConnectionInput.Parse(paste.Text, client.Text, choice, label.Text, level, remember.Checked);
                 pending = input;
                 var authentication = input.Method switch
                 {
@@ -151,7 +181,8 @@ internal static class ConnectionPrompt
                     "installed" => "a reference to the installed certificate",
                     "pfx" => "a copy of the certificate and private key",
                     _ => "the Microsoft token cache"
-                }) + " for your Windows account. Otherwise, any previously saved sign-in stays unchanged. Studio never saves the connection string.";
+                }) + " for your Windows account. Otherwise, any previously saved sign-in stays unchanged." +
+                    (guided ? "" : " Studio never saves the connection string.");
                 edit.Visible = error.Visible = false;
                 review.Visible = back.Visible = true;
                 next.Text = "Connect";

@@ -25,6 +25,30 @@ public sealed class EnvironmentStoreTests : IDisposable
     }
 
     [Fact]
+    public void SuggestionUsesOnlyAnExplicitOrUnambiguousPublicClient()
+    {
+        var catalog = new EnvironmentCatalog(directory);
+        Assert.Null(catalog.SuggestPublicClient());
+        catalog.Save(target, false, null);
+        Assert.Null(catalog.SuggestPublicClient());
+        var client = Guid.NewGuid();
+        var guest = target with { PublicClientId = client, ApplicationId = Guid.Empty };
+        catalog.Save(guest, true, null);
+        catalog.Save(guest with { TenantId = Guid.NewGuid() }, false, null);
+        Assert.Equal(client.ToString("D"), catalog.SuggestPublicClient());
+        catalog.Save(guest with { PublicClientId = Guid.NewGuid() }, false, null);
+        Assert.Null(catalog.SuggestPublicClient());
+        var file = Path.Combine(directory, "public-client-id.txt");
+        File.WriteAllText(file, client.ToString("D"));
+        Assert.Equal(client.ToString("D"), catalog.SuggestPublicClient());
+        foreach (var bad in new[] { Guid.Empty.ToString(), "invalid", new string('a', 129) })
+        {
+            File.WriteAllText(file, bad);
+            Assert.Null(catalog.SuggestPublicClient());
+        }
+    }
+
+    [Fact]
     public async Task OnlyVerifiedPublicFieldsSurviveRestart()
     {
         using var input = ConnectionInput.Parse($"Url={target.Origin};ClientId={target.ApplicationId};" +

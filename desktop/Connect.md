@@ -2,43 +2,51 @@
 
 Extract the entire ZIP. Open the executable in `app`. WPF and Avalonia need Microsoft Edge WebView2. Electron includes its browser. You can start with any supported commercial Dataverse Online environment you have permission to read. A new installation has no preset organization.
 
-## Connect with your Microsoft account
+## Add your first environment
 
-1. Get the environment URL from Power Platform and the **application (client) ID** of an approved desktop registration. Use the base HTTPS URL, including its actual region, without an app path or query.
-2. Choose **Connect with a connection string**. Paste the URL and enter the client ID in the second box. Alternatively, replace the placeholders in the following line, paste it in the first box and leave the second box empty.
+Select **Add environment** on the start screen. Pick the sign-in method that matches your access. A connection string is optional.
+
+| Choice | What to use |
+| --- | --- |
+| **Microsoft account** | Your work or school account through the Windows account picker. |
+| **Microsoft in browser** | Your work or school account in your default browser. Return to Studio after sign-in. |
+| **Client secret** | An application ID and a secret. Enter the secret in the Windows prompt after review. |
+| **Installed certificate** | An application ID and a certificate with a private key in your Windows Personal store. |
+| **PFX file** | An application ID and a password-protected PFX or P12 file up to 256 KB. Choose the file and enter its password after review. |
+| **Paste a connection string** | A supported [one-line connection string](#optional-connection-strings). |
+
+For the first five methods, complete the fields in the Windows dialog.
+
+1. Enter the **Environment URL** from Power Platform admin center. Use the base HTTPS address, including the actual region, without an app path or query.
+2. For either Microsoft option, check the **Desktop client ID** or enter the ID of an approved desktop registration. Studio can suggest a locally configured public client ID or a single distinct saved desktop client ID. For a service principal, enter the **Application (client) ID** of an Entra application with a Dataverse application user in this environment.
+3. Leave **Resource tenant ID** empty for automatic discovery. If needed, enter the GUID of the tenant hosting the environment, including when signing in as a guest. Give the environment a recognizable name such as *Development*.
+4. Under **Trace access**, choose **Metadata only** for timings and correlations, **Metadata and exception status** to allow classification, or **Masked trace messages and exception details** to inspect text. Masking can miss sensitive business data. Check before sharing.
+5. Leave **Remember this environment on this PC** checked to save it in WPF, Avalonia and Electron. Clear it for a temporary session. Select **Review** and check the URL, application and access. For quick switching, also check **Remember sign-in for this environment**. Select **Connect**. Complete any Microsoft sign-in and MFA or supply the application credential when prompted.
+6. Check the environment and access badge. Search covers 24 hours initially. If empty, choose **Last 3 days**, **Last 7 days**, **Last 30 days** or **Custom dates** and select **Search**. Open a correlation and an execution to inspect it.
+
+## Optional connection strings
+
+Choose **Add environment** → **Paste a connection string**. Replace the placeholders in one example, paste that line into the masked box and leave the separate client ID blank. Keep the automatic method or add `;RedirectUri=http://localhost` to the OAuth example for browser sign-in. Choose access and saving preferences, review the target and connect.
 
 ```text
 AuthType=OAuth;Url=https://<org>.crm.dynamics.com;ClientId=<desktop-client-guid>
-```
-
-3. Leave the sign-in method on **Automatic** for Windows sign-in. For a browser, choose **Microsoft in browser** or add `;RedirectUri=http://localhost`. Optionally name the environment.
-4. Under **Trace access**, choose **Metadata only** for timings and correlations, **Metadata and exception status** to allow classification, or **Masked trace messages and exception details** to inspect text. Masking can miss sensitive business data. Check before sharing.
-5. Leave **Remember this environment on this PC** checked to save it in WPF, Avalonia and Electron. Clear it for a temporary session. Select **Review** and check the URL, application and access. For quick switching, also check **Remember sign-in for this environment**. Select **Connect**, choose your Microsoft account and complete any required MFA.
-6. Check the environment and access badge. Search covers 24 hours initially. If empty, choose **Last 3 days**, **Last 7 days**, **Last 30 days** or **Custom dates** and select **Search**. Open a correlation and an execution to inspect it.
-
-Studio discovers the resource tenant and verifies the Dataverse organization and caller. To specify either explicitly, append `;TenantId=<resource-tenant-guid>` or `;OrganizationId=<dataverse-organization-guid>`. For a guest account use the tenant that hosts the environment. The Dataverse organization ID and the Power Platform environment ID are different. A mismatched target stops the connection.
-
-## Connect with a service principal
-
-Use the application ID of an Entra application with a Dataverse application user in the target environment. Supply a secret or select a certificate in the native Windows prompt after review. Choose **one** example and replace the placeholders.
-
-```text
 AuthType=ClientSecret;Url=https://<org>.crm.dynamics.com;ClientId=<application-guid>
 AuthType=Certificate;Url=https://<org>.crm.dynamics.com;ClientId=<application-guid>
 AuthType=Pfx;Url=https://<org>.crm.dynamics.com;ClientId=<application-guid>
 ```
 
+- Append `;TenantId=<resource-tenant-guid>` or `;OrganizationId=<dataverse-organization-guid>` to pin an expected target. The Dataverse organization ID and Power Platform environment ID are different. A mismatch stops the connection.
 - **Client secret** supports an optional `ClientSecret` field. Quote a value containing a semicolon. Prefer the prompt to keep credentials out of clipboard history and files.
-- **Certificate** looks in the current Windows user's Personal store. Optionally add `;StoreName=My;Thumbprint=<hex-thumbprint>`. The certificate needs its private key.
-- **PFX** opens a file picker for a password-protected PFX or P12 up to 256 KB. Enter the password in the Windows prompt.
+- **Installed certificate** accepts an optional `;StoreName=My;Thumbprint=<hex-thumbprint>`.
 
 Studio accepts a subset of Dataverse connection strings. `AppId` and `ApplicationId` are aliases for `ClientId`. Use one line and specify each field once. Usernames, passwords, bearer tokens, arbitrary redirect URLs, unknown fields, sovereign clouds and on-premises servers are unsupported. Never paste a secret into a label, support ticket or chat.
 
 ## Switch between environments
 
-1. Add each target once using **Connect with a connection string**. Choose distinct names such as *Development* and *Test*. On the review page, **Remember sign-in for this environment** is a separate opt-in. Select it to avoid entering credentials on every switch.
-2. Open **Saved environments** on startup, select the active environment in the header, or go to **Environments**. Use **Refresh saved environments** to see changes made in another desktop app. With four or more entries, search by name, host or client ID.
-3. Check the environment host, client ID, sign-in type and access level, especially when names match. Choose **Switch** or **Reconnect**. Studio verifies the target and caller again. It opens a fresh investigation after verification. If you cancel or the new connection fails, your existing workspace stays open.
+1. Save *Development* with both **Remember this environment on this PC** and **Remember sign-in for this environment** selected. Complete the first sign-in.
+2. Select the environment in the header, then **Add environment**. Use the second organization's URL, name it *Test* and repeat both saving choices. Complete its first sign-in.
+3. From *Test*, open the header menu and choose **Switch** beside *Development*. Check the host, client ID, sign-in type and access. Switch back to *Test*. Studio verifies the target and caller before opening a fresh investigation. A canceled or failed switch leaves the previous workspace open.
+4. Open another desktop app under the same Windows account. Under **Saved environments**, choose **Reconnect**, then switch to the other entry. Use **Refresh saved environments** if the app was already running. With four or more entries, search by name, host or client ID.
 
 Saving the same environment and client again updates its label and access. A different organization or client gets its own entry. Temporary sessions leave saved environments and credentials alone. Each running app keeps its own active investigation.
 

@@ -94,6 +94,23 @@ test('only open the native setup dialog and never pass a connection string throu
     assert.equal(send('connect', setup, true), undefined)
 })
 
+test('a sign-in preset only opens a new native setup dialog', () => {
+    const setup = {method: 'connectionString', live: true, remember: false}
+    for (const setupMethod of ['microsoft', 'browser', 'secret', 'installed', 'pfx']) {
+        const request = {...setup, setupMethod}
+        assert.deepEqual(JSON.parse(send('connect', request)).body, request)
+        assert.ok(send('connect', {...request, scope}))
+        assert.equal(send('connect', request, true), undefined)
+        for (const extra of [{method: setupMethod}, {method: 'saved', environmentId: scope}, {method: 'reconnect'},
+            {environmentId: scope}, {remember: true}, {live: false}, {url: 'private'}, {clientSecret: 'private'}])
+            assert.equal(send('connect', {...request, ...extra}), undefined)
+        assert.equal(send('forget', {setupMethod, live: true}), undefined)
+        assert.equal(send('removeEnvironment', {setupMethod}), undefined)
+    }
+    for (const setupMethod of [null, 5, true, '', 'saved', 'reconnect', 'connectionString', 'private', ['secret']])
+        assert.equal(send('connect', {...setup, setupMethod}), undefined)
+})
+
 test('trace requests remain bounded and scoped', () => {
     const search = {scope, typeName: 'Task', mode: 0, classify: true, minDepth: 1, minDurationMs: 0}
     assert.deepEqual(JSON.parse(send('search', search)).body, search)

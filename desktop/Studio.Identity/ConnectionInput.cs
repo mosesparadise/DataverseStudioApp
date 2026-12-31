@@ -65,6 +65,27 @@ internal sealed class ConnectionInput : IDisposable
 
     internal static ConnectionInput Parse(string input) => Parse(input, null, null, null, "Metadata", true);
 
+    internal static bool IsSetupMethod(string? method) =>
+        method is "microsoft" or "browser" or "secret" or "installed" or "pfx";
+
+    // Guided sign-in takes structured public fields only. No connection-string
+    // syntax, password, tenant URL or other credential is accepted in these boxes.
+    internal static ConnectionInput FromFields(string url, string client, string method, string tenant,
+        string label, string access, bool remember)
+    {
+        if (!IsSetupMethod(method)) throw new InvalidOperationException("Choose a sign-in method.");
+        if (!url.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            url.Length > 512 || url.Any(char.IsControl))
+            throw new InvalidOperationException("Enter only the HTTPS environment URL, such as https://contoso.crm.dynamics.com.");
+        var fields = new Fields { ["url"] = url.Trim() };
+        if (!string.IsNullOrWhiteSpace(tenant)) fields["tenant"] = tenant.Trim();
+        try { return Build(fields, client.Trim(), method, label, access, remember); }
+        catch (DataverseException)
+        {
+            throw new InvalidOperationException("Enter the HTTPS environment URL without a path, query or fragment.");
+        }
+    }
+
     internal static ConnectionInput Parse(string input, string? separateClient, string? selectedMethod,
         string? label, string access, bool remember)
     {

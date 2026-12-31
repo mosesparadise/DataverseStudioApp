@@ -87,7 +87,8 @@ internal sealed partial class DesktopSession : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (body.ValueKind != JsonValueKind.Object) throw new DesktopError("Invalid request.");
+            if (body.ValueKind != JsonValueKind.Object || action != "connect" && body.TryGetProperty("setupMethod", out _))
+                throw new DesktopError("Invalid request.");
             if (action is "search" or "open" or "detail") return TraceAsync(Find(body), action, body);
             if (action is "connect" or "removeEnvironment" or "forget")
             {
@@ -109,7 +110,7 @@ internal sealed partial class DesktopSession : IDisposable
             var allowed = field.Name switch
             {
                 "scope" or "environmentId" => true,
-                "method" or "remember" => action == "connect",
+                "method" or "setupMethod" or "remember" => action == "connect",
                 "live" => action != "removeEnvironment",
                 _ => false
             };
@@ -244,6 +245,14 @@ internal sealed partial class DesktopSession : IDisposable
             throw new DesktopError("Invalid connection request.");
         var method = selection.GetString()!;
         var remember = preference.GetBoolean();
+        string? setupMethod = null;
+        if (body.TryGetProperty("setupMethod", out var preset))
+        {
+            if (method != "connectionString" || preset.ValueKind != JsonValueKind.String ||
+                preset.GetString() is not ("microsoft" or "browser" or "secret" or "installed" or "pfx"))
+                throw new DesktopError("Invalid sign-in method for a new environment.");
+            setupMethod = preset.GetString();
+        }
         var allowed = method switch
         {
             "saved" => !remember && target != null && (!target.Application || target.Remembered),
@@ -260,9 +269,12 @@ internal sealed partial class DesktopSession : IDisposable
         LiveAccess verified;
         try
         {
-            verified = target == null
-                ? await identity.ConnectAsync(Owner, method, remember, lifetime.Token)
-                : await identity.ConnectSavedAsync(Owner, target.Id, method, remember, lifetime.Token);
+            if (setupMethod != null)
+                verified = await identity.SetupAsync(Owner, setupMethod, lifetime.Token);
+            else if (target != null)
+                verified = await identity.ConnectSavedAsync(Owner, target.Id, method, remember, lifetime.Token);
+            else
+                verified = await identity.ConnectAsync(Owner, method, remember, lifetime.Token);
         }
         catch (Exception ex) when (target != null && IdentityError(ex))
         {

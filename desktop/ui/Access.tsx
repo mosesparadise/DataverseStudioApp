@@ -1,7 +1,7 @@
-import {useState} from 'react'
+import {useId, useState} from 'react'
 import {Btn, Dialog, Notice, Tool} from '../../src/Studio.Client/src/Controls'
-import {Icon, Logo} from '../../src/Studio.Client/src/Icon'
-import type {Commit, Connection, DesktopState, DesktopWorkspace, SavedEnvironment} from './host'
+import {Icon, Logo, type SymbolName} from '../../src/Studio.Client/src/Icon'
+import type {Commit, Connection, DesktopState, DesktopWorkspace, SavedEnvironment, SetupMethod} from './host'
 
 type Props = {state: DesktopState; active?: DesktopWorkspace; commit: Commit; busy: boolean}
 type IdentityMethod = Exclude<Connection, 'connectionString' | 'saved'>
@@ -43,19 +43,66 @@ function TargetDetails({item}: {item: SavedEnvironment}) {
     </div>
 }
 
-// The renderer receives no connection string. Only the native Windows dialog can enter or parse one.
-export function ConnectionStringAction(props: Props & {primary?: boolean; failed: (error: Error) => void}) {
-    const [opening, setOpening] = useState(false)
-    if (props.state.configLocked) return null
-    async function start() {
-        setOpening(true)
-        try {await connect(props, 'connectionString')}
-        catch (e) {props.failed(e as Error)}
-        finally {setOpening(false)}
+type SetupChoice = SetupMethod | 'connectionString'
+const setupOptions: Record<SetupChoice, [SymbolName, string, string]> = {
+    microsoft: ['grid', 'Microsoft account', 'Use your work or school account through Windows.'],
+    browser: ['globe', 'Microsoft in browser', 'Sign in through your default browser.'],
+    secret: ['lock', 'Client secret', 'Use an application ID and a client secret.'],
+    installed: ['shield', 'Installed certificate', 'Choose a certificate from your Windows Personal store.'],
+    pfx: ['folder', 'PFX file', 'Choose a password-protected PFX or P12 certificate.'],
+    connectionString: ['link', 'Paste a connection string', 'Use an existing Dataverse connection string.']
+}
+
+// Send just the selected method. All connection fields stay in the native Windows dialog.
+export function AddEnvironment({state, active, commit, busy, primary}: Props & {primary?: boolean}) {
+    const [open, show] = useState(false)
+    const [pending, wait] = useState<SetupChoice>()
+    const [error, warn] = useState('')
+    const prefix = useId()
+    if (state.configLocked) return null
+    const close = () => {if (!busy && !pending) show(false)}
+    async function start(choice: SetupChoice) {
+        warn('')
+        wait(choice)
+        try {
+            await commit('connect', {live: true, method: 'connectionString', remember: false, ...reference(active),
+                ...(choice === 'connectionString' ? {} : {setupMethod: choice})})
+            show(false)
+        } catch (e) {warn((e as Error).message)}
+        finally {wait(undefined)}
     }
-    return <Btn kind={props.primary ? 'primary' : 'secondary'} icon="link" className="d-connection-string"
-        aria-haspopup="dialog" data-test="connection-string" disabled={props.busy || props.state.automation}
-        onClick={() => void start()}>{opening ? 'Continue in the Windows dialog…' : 'Connect with a connection string'}</Btn>
+    function group(title: string, choices: SetupChoice[]) {
+        return <section className="d-method-group">
+            <h3>{title}</h3>
+            <div>{choices.map(choice => {
+                const [icon, name, description] = setupOptions[choice]
+                const id = prefix + choice
+                return <button key={choice} type="button" className="d-method" aria-label={name}
+                    aria-describedby={id} aria-haspopup="dialog" disabled={busy || !!pending}
+                    onClick={() => void start(choice)}>
+                    <span className="d-method-icon"><Icon name={icon} size={19}/></span>
+                    <span><strong>{name}</strong>
+                        <span id={id}>{pending === choice ? 'Continue in the Windows dialog…' : description}</span></span>
+                    <Icon name="chevron" size={15}/>
+                </button>
+            })}</div>
+        </section>
+    }
+    return <>
+        <Btn kind={primary ? 'primary' : 'secondary'} icon="plus" className="d-add-environment"
+            aria-haspopup="dialog" data-test="add-environment" disabled={busy || state.automation}
+            onClick={() => {warn(''); show(true)}}>Add environment</Btn>
+        {open && <Dialog title="Add environment" close={close}>
+            <div className="d-methods">
+                <p>Choose a method, then enter your details in the Windows dialog.</p>
+                {error && <Notice danger>{error}</Notice>}
+                {group('Work or school account', ['microsoft', 'browser'])}
+                {group('Service principal', ['secret', 'installed', 'pfx'])}
+                {group('Existing configuration', ['connectionString'])}
+                <Examples/>
+            </div>
+        </Dialog>}
+    </>
 }
 
 export function RemoveEnvironment({state, active, commit, busy, target}: Props & {target?: SavedEnvironment}) {
@@ -162,7 +209,7 @@ export function ConnectionDialog(props: Props & {close: () => void; target?: Sav
                     Forget remembered credential</Btn>}
                 {!state.configLocked && !props.target && <div className="d-change">
                     <strong>Use another environment</strong>
-                    <ConnectionStringAction {...props} failed={e => warn(e.message)}/>
+                    <AddEnvironment {...props}/>
                     <EnvironmentHint state={state}/>
                 </div>}
             </>}
@@ -261,7 +308,7 @@ export function SavedEnvironments(props: Props) {
 }
 
 function Examples() {
-    return <div data-test="setup" className="d-setup">
+    return <div className="d-setup">
         <details>
             <summary>Connection string examples</summary>
             <p>Replace the placeholders with your organization URL and client ID. You can include <strong>TenantId</strong> and <strong>OrganizationId</strong> to verify a specific target.</p>
@@ -333,8 +380,8 @@ export function Landing(props: Props & {
                 <h1>{hasSaved ? 'Choose an environment' : ready ? 'Connect to ' + environment(state) : 'Connect to Dataverse'}</h1>
                 {hasSaved ? <p>Select a saved connection or add a new environment.</p> : ready ? <p>Verify your identity to open Trace Explorer. Studio starts with trace metadata from the last 24 hours.</p>
                     : state.configLocked ? <Notice danger>Review your Dataverse launch settings. The environment configuration is incomplete or invalid.</Notice>
-                    : <p>Use a connection string or enter your environment URL and client ID in the Windows dialog.
-                        Sign in with Microsoft or use a service principal.</p>}
+                    : <p data-test="setup">Sign in with Microsoft or use a service principal with a client secret or certificate.
+                        You can also paste an existing connection string.</p>}
                 {issue && <Notice danger>{issue}</Notice>}
                 {hasSaved && <SavedEnvironments {...props}/>}
                 <div className="d-options">
@@ -349,9 +396,8 @@ export function Landing(props: Props & {
                     {ready && <Btn disabled={busy} kind={state.canSignIn ? 'secondary' : 'primary'} onClick={account}
                         icon={state.canSignIn ? 'settings' : 'lock'}>
                         {state.canSignIn ? 'Other sign-in options' : 'Connect with an application'}</Btn>}
-                    <ConnectionStringAction {...props} primary={!ready && !hasSaved}/>
+                    <AddEnvironment {...props} primary={!ready && !hasSaved}/>
                 </div>
-                {!state.configLocked && <Examples/>}
                 <EnvironmentHint state={state}/>
                 <RemoveEnvironment {...props}/>
                 {!hasSaved && <SavedEnvironments {...props}/>}

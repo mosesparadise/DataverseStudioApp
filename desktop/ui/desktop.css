@@ -19,8 +19,23 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-options { display: grid; gap: 10px; margin-top: 26px }
 .d-options .btn { white-space: normal; font-size: 14px; min-height: 45px; height: auto; margin: 0 }
 .d-options .primary { margin: 0; height: auto }
-.d-setup { margin-top: 20px }
-.d-setup details { border-block: 1px solid var(--border); padding: 12px 0; font-size: 14px }
+.d-methods { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px }
+.d-methods > p { margin: 0; line-height: 1.45 }
+.d-methods .live-notice { margin: 0 }
+.d-method-group h3 { margin: 0 0 6px; font-size: 12px; color: var(--secondary); font-weight: 600 }
+.d-method-group > div { border: 1px solid var(--border); border-radius: 10px; overflow: hidden }
+.d-method {
+    display: grid; grid-template-columns: 34px 1fr 16px; align-items: center; gap: 12px;
+    padding: 9px 12px; width: 100%; text-align: left; color: var(--secondary);
+    background: var(--surface); font-size: 12px; line-height: 1.45; outline-offset: -2px
+}
+.d-method + .d-method { border-top: 1px solid var(--border) }
+.d-method strong { display: block; font-size: 14px; font-weight: 600; color: var(--strong) }
+.d-method-icon { display: grid; place-items: center; height: 34px; border-radius: 8px; color: var(--accent); background: var(--accent-soft) }
+.d-method:enabled:is(:hover, :focus-visible) { background: var(--surface-alt) }
+.d-method:enabled:is(:hover, :focus-visible) > .icon { color: var(--accent) }
+.d-method:focus-visible { outline: 2px solid var(--accent) }
+.d-setup details { font-size: 13px }
 .d-setup summary { cursor: pointer; color: var(--accent); font-weight: 600 }
 .d-setup details code { display: block; padding: 10px; background: var(--surface-alt); font-size: 12px; border-radius: 6px; line-height: 1.6; user-select: text }
 .d-setup details p { font-size: 13px; margin: 10px 0 }
@@ -29,7 +44,7 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-change { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px }
 .d-environment-hint { color: var(--secondary); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere }
 .d-environment-storage .d-environment-hint { max-width: 100ch }
-.btn.d-connection-string, .d-environment-storage .btn { white-space: normal; min-height: 36px; height: auto; padding-block: 9px }
+.btn.d-add-environment, .d-environment-storage .btn { white-space: normal; min-height: 36px; height: auto; padding-block: 9px }
 .d-target { display: flex; align-items: center; gap: 12px; background: var(--surface-alt); border-radius: 8px; padding: 14px }
 .d-target svg { color: var(--accent) }
 .d-target small { display: block; margin-top: 3px; color: var(--secondary); font-size: 12px }
@@ -75,7 +90,7 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-catalog-actions .icon-btn:last-of-type:hover:not(:disabled) { background: var(--red-soft); color: var(--red) }
 .d-catalog-actions dialog { text-align: left }
 .modal.live-dialog:has(.d-catalog) { width: min(620px, 95vw) }
-.modal-body > .d-catalog + .d-connection-string { margin-top: 16px; width: 100% }
+.modal-body > .d-catalog + .d-add-environment { margin-top: 16px; width: 100% }
 .d-landing .welcome-panel:has(.d-catalog-list) > div { max-width: 555px }
 .d-landing .welcome-panel:has(.d-catalog-list) .d-options { margin-top: 15px }
 .d-landing .d-catalog .d-target small { margin-top: 3px }
