@@ -4,25 +4,49 @@ Extract the entire ZIP. Open the executable in `app`. WPF and Avalonia need Micr
 
 ## Add your first environment
 
-Select **Add environment** on the start screen. Pick the sign-in method that matches your access. A connection string is optional.
+1. Select **Add environment** → **Microsoft account** to sign in through Windows, or **Microsoft in browser** to use your default browser. You can start without an environment URL.
+2. If asked for a **Desktop client ID**, enter the public application GUID for an approved multitenant desktop registration. Studio ships without a registration. It uses the local ID described below or a single distinct saved desktop ID when available.
+3. Sign in with your work or school account and complete any Microsoft verification. Back in Studio, search by name, host or organization ID. Select the environment and check the address.
+4. Choose [Trace access](#trace-access). Leave **Remember this environment on this PC** checked to save the entry across all three apps or clear it for a temporary session. **Remember Microsoft sign-in for this environment** is a separate choice.
+5. Select **Connect** and complete any additional Microsoft prompt with the same account. Studio verifies the selected environment and your access before opening it.
 
-| Choice | What to use |
-| --- | --- |
-| **Microsoft account** | Your work or school account through the Windows account picker. |
-| **Microsoft in browser** | Your work or school account in your default browser. Return to Studio after sign-in. |
-| **Client secret** | An application ID and a secret. Enter the secret in the Windows prompt after review. |
-| **Installed certificate** | An application ID and a certificate with a private key in your Windows Personal store. |
-| **PFX file** | An application ID and a password-protected PFX or P12 file up to 256 KB. Choose the file and enter its password after review. |
-| **Paste a connection string** | A supported [one-line connection string](#optional-connection-strings). |
+If the sign-in window does not appear, restore the Studio window and look for a Microsoft prompt. Choose **Cancel connection** in **Add environment** to stop a pending attempt. Retry with **Microsoft in browser** if needed. Studio allows five minutes to complete the connection and keeps your existing investigation if you cancel.
 
-For the first five methods, complete the fields in the Windows dialog.
+**Missing an environment?** Studio lists supported commercial environments for the signed-in tenant. For guest access, choose **Another tenant…**, enter the hosting tenant's directory GUID and select **Find environments**. Microsoft may ask you to sign in again. Microsoft's [Global Discovery Service](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/discovery-service#limitations) omits environments accessible only through delegated administration or filtered by a security group. If you know the URL, try the direct connection below. Dataverse still checks your permissions.
+
+To configure the desktop ID locally, place only the approved public GUID in `%LOCALAPPDATA%\DataverseStudio.Desktop\shared\public-client-id.txt`. Never put a password or secret in this file.
+
+## Connect directly by URL
+
+Under **Add environment**, expand **Environment missing? Enter its URL** and choose **Microsoft account with URL** or **Microsoft in browser with URL**. For a service principal, choose **Client secret**, **Installed certificate** or **PFX file** under **Service principal**.
 
 1. Enter the **Environment URL** from Power Platform admin center. Use the base HTTPS address, including the actual region, without an app path or query.
-2. For either Microsoft option, check the **Desktop client ID** or enter the ID of an approved desktop registration. Studio can suggest a locally configured public client ID or a single distinct saved desktop client ID. For a service principal, enter the **Application (client) ID** of an Entra application with a Dataverse application user in this environment.
-3. Leave **Resource tenant ID** empty for automatic discovery. If needed, enter the GUID of the tenant hosting the environment, including when signing in as a guest. Give the environment a recognizable name such as *Development*.
-4. Under **Trace access**, choose **Metadata only** for timings and correlations, **Metadata and exception status** to allow classification, or **Masked trace messages and exception details** to inspect text. Masking can miss sensitive business data. Check before sharing.
-5. Leave **Remember this environment on this PC** checked to save it in WPF, Avalonia and Electron. Clear it for a temporary session. Select **Review** and check the URL, application and access. For quick switching, also check **Remember sign-in for this environment**. Select **Connect**. Complete any Microsoft sign-in and MFA or supply the application credential when prompted.
-6. Check the environment and access badge. Search covers 24 hours initially. If empty, choose **Last 3 days**, **Last 7 days**, **Last 30 days** or **Custom dates** and select **Search**. Open a correlation and an execution to inspect it.
+2. Check the **Desktop client ID** for Microsoft sign-in. For a service principal, enter the **Application (client) ID** of an Entra application with a Dataverse application user in this environment.
+3. Leave **Resource tenant ID** empty for automatic detection or enter the hosting tenant's GUID. Optionally name the environment. Choose **Trace access** and whether to remember the environment.
+4. Select **Review**. Check the URL, application and access, then choose whether to remember sign-in. Select **Connect**. Complete Microsoft sign-in or supply the application credential when prompted. Use a secret, a certificate with a private key in your Windows Personal store, or a password-protected PFX or P12 file up to 256 KB.
+
+## Trace access
+
+The badge shows what Studio requests for this connection. **Metadata only** by itself does not indicate a Dataverse permission error or an empty trace.
+
+| Badge | What Studio does |
+| --- | --- |
+| **Metadata only** | Shows plug-in names, timing, depth and correlations without requesting message or exception text. |
+| **Exception status** | Allows **Filters → Classify exceptions** to check the exception field without displaying the text. |
+| **Masked details** | Also lets you open recorded trace messages and exceptions. Review the text before sharing because masking can miss sensitive data. |
+| **Unmasked details** | Shows original text for the selected execution after a separate confirmation in Windows. This applies only to the current desktop connection. |
+
+The search summary reports whether you requested exception classification. **Exception classification off** means Studio skipped that check for this search. You can still read individual messages and exceptions with either detail setting.
+
+To view text for a saved Microsoft connection or a service principal with remembered credentials, click the access badge or choose the gear beside the saved environment → **Change trace access**. In the Windows dialog, choose **Masked trace messages and exception details** → **Save and reconnect**. Studio may prompt for sign-in or credential confirmation.
+
+A successful reconnect starts a fresh investigation. Canceling keeps the previous workspace. Reconnect in any other open Studio app to pick up the change. For a temporary connection or an application without saved credentials, use **Add environment** again and select the desired level during setup.
+
+To troubleshoot a redacted value, stop screen sharing and select **Unmasked trace messages and exception details (this session only)** in the same Windows dialog. Check the environment and select **Show unmasked** only if you can safely view personal information and credentials. Saved environments retain **Masked details**. Other apps stay in their own access mode.
+
+Choose **Mask now** to clear the investigation and return to masked viewing without signing in again. Opening an investigation link also clears unmasked access. Reconnecting, switching environments, signing out, expiry and closing the app end the opt-in. A link or connection string cannot enable it. Managed launches keep their configured limits.
+
+This preference changes neither Dataverse permissions nor trace logging. Text must have been captured, retained and readable by the connected identity. Search covers 24 hours initially. Try **Last 3 days**, **Last 7 days**, **Last 30 days** or **Custom dates** and select **Search**. Open a correlation, select an execution, then open **Trace messages** or **Exception**.
 
 ## Optional connection strings
 
@@ -43,8 +67,8 @@ Studio accepts a subset of Dataverse connection strings. `AppId` and `Applicatio
 
 ## Switch between environments
 
-1. Save *Development* with both **Remember this environment on this PC** and **Remember sign-in for this environment** selected. Complete the first sign-in.
-2. Select the environment in the header, then **Add environment**. Use the second organization's URL, name it *Test* and repeat both saving choices. Complete its first sign-in.
+1. Name the first environment *Development*. Choose to remember both the environment and your sign-in, then connect.
+2. Select the environment in the header, then **Add environment**. Choose the second environment, name it *Test* and repeat both saving choices. Complete its first sign-in.
 3. From *Test*, open the header menu and choose **Switch** beside *Development*. Check the host, client ID, sign-in type and access. Switch back to *Test*. Studio verifies the target and caller before opening a fresh investigation. A canceled or failed switch leaves the previous workspace open.
 4. Open another desktop app under the same Windows account. Under **Saved environments**, choose **Reconnect**, then switch to the other entry. Use **Refresh saved environments** if the app was already running. With four or more entries, search by name, host or client ID.
 
@@ -60,6 +84,6 @@ Saving the same environment and client again updates its label and access. A dif
 
 ## If sign-in fails
 
-Confirm the URL and approved client ID. If tenant discovery is unavailable, supply the resource tenant explicitly. For Microsoft sign-in, ask the administrator to check the desktop redirect and delegated Dynamics CRM `user_impersonation` permission. Windows uses `ms-appx-web://microsoft.aad.brokerplugin/<desktop-client-guid>` and browser sign-in uses `http://localhost`. The signed-in account or application user needs permission to read Plug-in Trace Logs. Local trace preferences cannot grant Dataverse privileges. An administrator-configured build may lock the target.
+Confirm the account, tenant and approved client ID. If discovery is unavailable, [connect directly by URL](#connect-directly-by-url) and enter the hosting tenant ID. For a single-tenant registration, use the direct URL option and specify the hosting tenant. For Microsoft sign-in, ask the administrator to check the desktop redirect and delegated Dynamics CRM `user_impersonation` permission. Windows uses `ms-appx-web://microsoft.aad.brokerplugin/<desktop-client-guid>` and browser sign-in uses `http://localhost`. The signed-in account or application user needs permission to read Plug-in Trace Logs. Local trace preferences cannot grant Dataverse privileges. An administrator-configured build may lock the target.
 
 [Microsoft desktop authentication guidance](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam) · [Dataverse connection string reference](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/xrm-tooling/use-connection-strings-xrm-tooling-connect)

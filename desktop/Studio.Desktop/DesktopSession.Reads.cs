@@ -6,6 +6,11 @@ namespace Studio.Desktop;
 
 internal sealed partial class DesktopSession
 {
+    private sealed record DesktopDetail(string State, string? Text, bool Unmasked)
+    {
+        public override string ToString() => State;
+    }
+
     private async Task<object> TraceAsync(DesktopWorkspace tab, string action, JsonElement body)
     {
         var scope = tab.Scope;
@@ -42,9 +47,9 @@ internal sealed partial class DesktopSession
                     !snapshot.Rows.TryGetValue(row, out var correlation))
                     throw new DesktopError("Select an execution in the current investigation.");
                 var result = await reader.DetailAsync(live.Target, live.Token, row, correlation, field, cancellation);
-                if (result.Text != null) result = result with { Text = TraceMask.Mask(result.Text) };
+                var text = result.Text == null || tab.Unmasked ? result.Text : TraceMask.Mask(result.Text);
                 lock (gate) Current();
-                return result;
+                return new DesktopDetail(result.State, text, tab.Unmasked);
             }
 
             TracePage page;

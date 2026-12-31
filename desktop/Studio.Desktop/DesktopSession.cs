@@ -16,6 +16,7 @@ internal sealed partial class DesktopSession : IDisposable
     private readonly string candidate;
     private readonly bool automation;
     private DesktopWorkspace? active;
+    private CancellationTokenSource? connecting;
     private (Guid Scope, Guid Row)? pending;
     private readonly CancellationTokenSource closing = new();
     private int generation;
@@ -87,7 +88,8 @@ internal sealed partial class DesktopSession : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (body.ValueKind != JsonValueKind.Object || action != "connect" && body.TryGetProperty("setupMethod", out _))
+            if (body.ValueKind != JsonValueKind.Object || action != "connect" && body.TryGetProperty("setupMethod", out _) ||
+                body.TryGetProperty("unmasked", out _) || body.TryGetProperty("accessLevel", out _))
                 throw new DesktopError("Invalid request.");
             if (action is "search" or "open" or "detail") return TraceAsync(Find(body), action, body);
             if (action is "connect" or "removeEnvironment" or "forget")
@@ -180,6 +182,15 @@ internal sealed partial class DesktopSession : IDisposable
         switch (action)
         {
             case "session": return State();
+            case "cancelConnect":
+                if (automation || body.EnumerateObject().Any()) throw new DesktopError("Invalid request.");
+                connecting?.Cancel();
+                return new { };
+            case "maskDetails":
+                var workspace = Find(body);
+                if (!workspace.Unmasked || body.EnumerateObject().Count() != 1) throw new DesktopError("Invalid request.");
+                workspace.CheckAccess(workspace.Scope);
+                return ResetInvestigation(workspace.Live);
             case "signout":
                 return State(sessionWarning: EndCurrent(signOut: true) ? null :
                     "The session ended, but Windows could not remove the saved sign-in. Use Forget or remove the environment to retry.");
@@ -191,15 +202,22 @@ internal sealed partial class DesktopSession : IDisposable
                 pending = null;
                 if (selection is not { } p || active == null || p.Scope != active.Scope) throw new DesktopError(Unavailable);
                 active.CheckAccess(p.Scope);
-                var lease = active.Live;
-                Clear();
-                active = new DesktopWorkspace(lease, identity.AccessLevel);
-                return State(p.Row);
+                return ResetInvestigation(active.Live, p.Row);
             case "cancel": break;
             default: throw new DesktopError("Unknown desktop operation.");
         }
         pending = null;
         return State();
+    }
+
+    // A visibility downgrade or an incoming link must invalidate every in-flight
+    // detail read, even when the same user and environment remain connected.
+    private object ResetInvestigation(LiveAccess lease, Guid? reopen = null)
+    {
+        Clear();
+        identity.MaskDetails();
+        active = new DesktopWorkspace(lease, identity.AccessLevel);
+        return State(reopen);
     }
 
     private static bool IdentityError(Exception e) => e is UnauthorizedAccessException or IOException
@@ -249,13 +267,14 @@ internal sealed partial class DesktopSession : IDisposable
         if (body.TryGetProperty("setupMethod", out var preset))
         {
             if (method != "connectionString" || preset.ValueKind != JsonValueKind.String ||
-                preset.GetString() is not ("microsoft" or "browser" or "secret" or "installed" or "pfx"))
+                preset.GetString() is not ("discover" or "discoverBrowser" or "microsoft" or "browser" or "secret" or "installed" or "pfx"))
                 throw new DesktopError("Invalid sign-in method for a new environment.");
             setupMethod = preset.GetString();
         }
         var allowed = method switch
         {
-            "saved" => !remember && target != null && (!target.Application || target.Remembered),
+            // Trace access is selected in a native prompt. Only the saved target is supplied here.
+            "saved" or "changeAccess" => !remember && target != null && (!target.Application || target.Remembered),
             "connectionString" => !remember && target == null && !identity.ConfigLocked,
             "reconnect" => !remember && target == null,
             "microsoft" or "browser" => target is not { Application: true },
@@ -264,17 +283,33 @@ internal sealed partial class DesktopSession : IDisposable
         };
         if (!allowed)
             throw new DesktopError("This connection cannot be opened.");
+        if (connecting != null) throw new DesktopError("A connection is already in progress.");
         var attempt = generation;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(closing.Token, active?.Cancellation ?? default);
+        connecting = lifetime;
+        try
+        {
+            return await VerifyAndSwitchAsync(target, method, setupMethod, remember, attempt, lifetime.Token);
+        }
+        finally { lock (gate) connecting = null; }
+    }
+
+    private async Task<object> VerifyAndSwitchAsync(SavedEnvironmentInfo? target, string method, string? setupMethod,
+        bool remember, int attempt, CancellationToken token)
+    {
         LiveAccess verified;
         try
         {
             if (setupMethod != null)
-                verified = await identity.SetupAsync(Owner, setupMethod, lifetime.Token);
+                verified = await identity.SetupAsync(Owner, setupMethod, token);
             else if (target != null)
-                verified = await identity.ConnectSavedAsync(Owner, target.Id, method, remember, lifetime.Token);
+                verified = await identity.ConnectSavedAsync(Owner, target.Id, method, remember, token);
             else
-                verified = await identity.ConnectAsync(Owner, method, remember, lifetime.Token);
+                verified = await identity.ConnectAsync(Owner, method, remember, token);
+        }
+        catch (TimeoutException)
+        {
+            throw new DesktopError("The connection timed out. Try again. If the Microsoft account window did not appear, choose the browser sign-in option.");
         }
         catch (Exception ex) when (target != null && IdentityError(ex))
         {
@@ -286,13 +321,19 @@ internal sealed partial class DesktopSession : IDisposable
         }
         lock (gate)
         {
-            lifetime.Token.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
             if (disposed || attempt != generation || verified.Expires <= DateTimeOffset.UtcNow)
                 throw new DesktopError(Unavailable);
+            // A different host can replace the remembered Microsoft account. Changing
+            // access on the current entry must not silently switch the investigator.
+            if (method == "changeAccess" && active != null && target?.Id == identity.SelectedEnvironmentId &&
+                verified.Target.UserId != active.Live.Target.UserId)
+                throw new DesktopError("The saved sign-in uses a different account. Reconnect with the intended account before changing trace access.");
             try { identity.Accept(verified); }
             catch (Exception e) when (IdentityError(e))
             { throw new DesktopError("Studio could not save or switch environments. Refresh the list and check Windows storage access."); }
             Clear();
+            if (identity.ConfigLocked) identity.MaskDetails();
             active = new DesktopWorkspace(verified, identity.AccessLevel);
             return State();
         }

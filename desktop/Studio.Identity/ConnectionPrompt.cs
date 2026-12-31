@@ -69,8 +69,7 @@ internal static class ConnectionPrompt
             "Microsoft in browser", "Client secret", "Installed certificate", "PFX certificate");
         var label = new TextBox { Width = 528, MaxLength = 81, AccessibleName = "Environment name", TabIndex = 3,
             PlaceholderText = "For example, Development or QA" };
-        var access = Picker("Trace access", 4, "Metadata only", "Metadata and exception status",
-            "Masked trace messages and exception details");
+        var access = Picker("Trace access", 4, NativeTraceAccess.Captions);
         var remember = new CheckBox
         {
             Text = "Remember this environment on this PC", AutoSize = true, Checked = true,
@@ -141,6 +140,8 @@ internal static class ConnectionPrompt
         {
             if (pending != null)
             {
+                if (!DiscoveryPrompt.ConfirmAccess(dialog, pending.AccessLevel, pending.Origin, pending.RememberEnvironment, ct))
+                    return;
                 pending.RememberSignIn = pending.RememberEnvironment && keepSignIn.Checked;
                 dialog.DialogResult = DialogResult.OK;
                 return;
@@ -151,7 +152,7 @@ internal static class ConnectionPrompt
                 {
                     1 => "microsoft", 2 => "browser", 3 => "secret", 4 => "installed", 5 => "pfx", _ => null
                 };
-                var level = access.SelectedIndex switch { 1 => "Classify", 2 => "Detail", _ => "Metadata" };
+                var level = NativeTraceAccess.Level(access.SelectedIndex);
                 var input = guided
                     ? ConnectionInput.FromFields(paste.Text, client.Text, setupMethod!, tenant.Text,
                         label.Text, level, remember.Checked)
@@ -173,6 +174,8 @@ internal static class ConnectionPrompt
                 retention.Text = input.RememberEnvironment
                     ? "Save this verified environment for all Studio desktop apps. An existing entry for the same environment and client will be updated."
                     : "Use only for this session. Existing saved settings and sign-ins stay unchanged.";
+                if (input.RememberEnvironment && level == "Unmasked")
+                    retention.Text += " Only Masked details will be remembered.";
                 keepSignIn.Checked = false;
                 explanation.Visible = keepSignIn.Visible = input.RememberEnvironment;
                 explanation.Text = "If selected, Windows protects " + (input.Method switch

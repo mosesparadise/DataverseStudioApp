@@ -24,7 +24,8 @@ public sealed class MicrosoftSignInTests
         .WithAuthority(AzureCloudInstance.AzurePublic, Guid.Parse(ResourceTenant))
         .WithInstanceDiscovery(false).WithHttpClientFactory(new Offline()).Build();
 
-    private sealed class Renewal(Guid user) : HttpMessageHandler, IMsalHttpClientFactory
+    private sealed class Renewal(Guid user, string scope = Scope, string token = "synthetic-access")
+        : HttpMessageHandler, IMsalHttpClientFactory
     {
         public int Requests { get; private set; }
         public HttpClient GetHttpClient() => new(this, disposeHandler: false);
@@ -39,8 +40,8 @@ public sealed class MicrosoftSignInTests
             {
                 Content = JsonContent.Create(new
                 {
-                    token_type = "Bearer", expires_in = 3600, scope = Scope,
-                    access_token = "synthetic-access", refresh_token = "synthetic-renewal",
+                    token_type = "Bearer", expires_in = 3600, scope,
+                    access_token = token, refresh_token = "synthetic-renewal",
                     client_info = Convert.ToBase64String(clientInfo).TrimEnd('=')
                 })
             });
@@ -68,6 +69,40 @@ public sealed class MicrosoftSignInTests
                 client_id = ClientId, secret = "synthetic"
             })
         });
+    }
+
+    [Fact]
+    public async Task GuestDiscoveryCanSilentlyAcquireForTheSelectedOriginWithoutRetainingTheDiscoveryBearer()
+    {
+        var user = Guid.NewGuid();
+        using var global = new Renewal(user, MicrosoftDiscovery.Scope, "synthetic-discovery");
+        using var environment = new Renewal(user);
+        static IPublicClientApplication App(Renewal handler) => PublicClientApplicationBuilder.Create(ClientId)
+            .WithAuthority(AzureCloudInstance.AzurePublic, AadAuthorityAudience.AzureAdMultipleOrgs)
+            .WithInstanceDiscovery(false).WithHttpClientFactory(handler).Build();
+        var app = App(global);
+        using var discovery = new MicrosoftSignIn.TokenCacheState(app.UserTokenCache, Cache(user));
+        var account = Assert.Single(await app.GetAccountsAsync());
+        var tenant = Guid.Parse(ResourceTenant);
+        var result = await MicrosoftDiscovery.ForAccountAsync(app, MicrosoftDiscovery.Scope, account, tenant, default);
+        Assert.Equal("synthetic-discovery", result.AccessToken);
+        var seed = discovery.SignInOnly();
+        Assert.NotNull(seed);
+        Assert.DoesNotContain("synthetic-discovery", System.Text.Encoding.UTF8.GetString(seed));
+
+        var resource = App(environment);
+        using var state = new MicrosoftSignIn.TokenCacheState(resource.UserTokenCache, seed);
+        var next = await MicrosoftDiscovery.ForAccountAsync(resource, Scope, result.Account, tenant, default);
+        Assert.Equal("synthetic-access", next.AccessToken);
+        Assert.Equal(account.HomeAccountId.Identifier, next.Account.HomeAccountId.Identifier);
+        state.Transfer(bytes =>
+        {
+            var persisted = System.Text.Encoding.UTF8.GetString(bytes);
+            Assert.DoesNotContain("synthetic-discovery", persisted);
+            Assert.Contains("synthetic-access", persisted);
+        });
+        Assert.Equal(1, global.Requests);
+        Assert.Equal(1, environment.Requests);
     }
 
     [Fact]

@@ -49,6 +49,64 @@ public sealed class EnvironmentStoreTests : IDisposable
     }
 
     [Fact]
+    public void RediscoveryKeepsTheOriginalSignInMethodUnlessTheUserReplacesIt()
+    {
+        var catalog = new EnvironmentCatalog(directory);
+        var microsoft = target with { PublicClientId = Guid.NewGuid(), ApplicationId = Guid.Empty };
+        var original = catalog.Save(microsoft, false, [1, 2]);
+        var updated = catalog.Save(microsoft with { AccessLevel = "Metadata" }, true, null);
+        Assert.Equal(original.Id, updated.Id);
+        Assert.False(updated.Browser);
+        Assert.Equal(original.SignIn, updated.SignIn);
+        Assert.Equal("Metadata", catalog.Get(updated.Id).Profile.AccessLevel);
+        var replaced = catalog.Save(microsoft, true, [3, 4]);
+        Assert.Equal(original.Id, replaced.Id);
+        Assert.True(replaced.Browser);
+        Assert.Equal(new byte[] { 3, 4 }, replaced.SignIn);
+        Assert.True(catalog.Save(microsoft, false, null).Browser);
+    }
+
+    [Fact]
+    public void UnmaskedIsOnlyActiveInTheConfirmingSessionAndNeverWrittenToTheCatalog()
+    {
+        using var identity = new DesktopIdentity(directory);
+        var original = target with { AccessLevel = "Unmasked" };
+        var catalog = new EnvironmentCatalog(directory);
+        Assert.Throws<InvalidDataException>(() => catalog.Save(original, false, null));
+        identity.Accept(Verified(original));
+        Assert.Equal("Unmasked", identity.AccessLevel);
+        Assert.Equal("Detail", Assert.Single(identity.Environments).AccessLevel);
+        Assert.Equal("Detail", Assert.Single(catalog.List()).Profile.AccessLevel);
+        using var secondHost = new DesktopIdentity(directory);
+        Assert.Equal("Detail", secondHost.AccessLevel);
+        identity.EndSession();
+        Assert.Equal("Detail", identity.AccessLevel);
+        identity.Accept(Verified(original, false));
+        Assert.True(identity.TemporaryEnvironment);
+        Assert.Equal("Unmasked", identity.AccessLevel);
+        identity.MaskDetails();
+        Assert.Equal("Detail", identity.AccessLevel);
+        Assert.True(identity.TemporaryEnvironment);
+        identity.Accept(Verified(original, false));
+        identity.SignOut();
+        Assert.Equal("Detail", identity.AccessLevel);
+        Assert.False(identity.TemporaryEnvironment);
+    }
+
+    [Fact]
+    public async Task NativeDeadlineDiffersFromCancellationAndReleasesTheConnectionSlot()
+    {
+        using var identity = new DesktopIdentity(directory);
+        await Assert.ThrowsAsync<TimeoutException>(() => identity.RunAsync(
+            async token => { await Task.Delay(Timeout.Infinite, token); return false; },
+            default, TimeSpan.FromMilliseconds(50)).WaitAsync(TimeSpan.FromSeconds(5)));
+        using var cancel = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => identity.RunAsync(
+            token => { cancel.Cancel(); return Task.FromResult(true); }, cancel.Token));
+        Assert.True(await identity.RunAsync(_ => Task.FromResult(true), default));
+    }
+
+    [Fact]
     public async Task OnlyVerifiedPublicFieldsSurviveRestart()
     {
         using var input = ConnectionInput.Parse($"Url={target.Origin};ClientId={target.ApplicationId};" +

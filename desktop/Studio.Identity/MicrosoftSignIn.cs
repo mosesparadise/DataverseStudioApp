@@ -7,25 +7,28 @@ namespace Studio.Identity;
 
 internal static class MicrosoftSignIn
 {
+    internal static IPublicClientApplication CreateClient(Guid clientId, Guid? tenantId, nint owner, bool broker)
+    {
+        var builder = PublicClientApplicationBuilder.Create(clientId.ToString("D"))
+            .WithRedirectUri("http://localhost")
+            .WithParentActivityOrWindow(() => owner);
+        if (tenantId is Guid tenant) builder.WithAuthority(AzureCloudInstance.AzurePublic, tenant);
+        else builder.WithAuthority(AzureCloudInstance.AzurePublic, AadAuthorityAudience.AzureAdMultipleOrgs);
+        if (broker)
+            builder.WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows)
+            {
+                // Don't silently select an unrelated Windows account.
+                ListOperatingSystemAccounts = false
+            });
+        return builder.Build();
+    }
+
     // Each attempt has its own client. Only the caller may persist a cache, after
     // Dataverse confirms the resource tenant, organization and expected user.
     internal static Task<AuthenticationResult> AcquireAsync(DesktopProfile target, nint owner, bool broker,
         byte[]? cache, CancellationToken ct, Action<byte[]> onCache, Action? onSilent = null)
     {
-        IPublicClientApplication Create()
-        {
-            var builder = PublicClientApplicationBuilder.Create(target.PublicClientId.ToString("D"))
-                .WithAuthority(AzureCloudInstance.AzurePublic, target.TenantId)
-                .WithRedirectUri("http://localhost")
-                .WithParentActivityOrWindow(() => owner);
-            if (broker)
-                builder.WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows)
-                {
-                    // Only consider the account from this verified environment.
-                    ListOperatingSystemAccounts = false
-                });
-            return builder.Build();
-        }
+        IPublicClientApplication Create() => CreateClient(target.PublicClientId, target.TenantId, owner, broker);
 
         string[] scopes = [target.Origin.AbsoluteUri + "user_impersonation"];
         return SignInAsync(Create, (app, account) => account == null
@@ -75,7 +78,7 @@ internal static class MicrosoftSignIn
 
     private sealed class UnreadableCacheException : Exception;
 
-    private sealed class TokenCacheState : IDisposable
+    internal sealed class TokenCacheState : IDisposable
     {
         private byte[]? bytes;
 
@@ -107,6 +110,28 @@ internal static class MicrosoftSignIn
             if (bytes is not { Length: > 0 }) return;
             receive(bytes);
             bytes = null;
+        }
+
+        // A discovery session may have visited more than one tenant. Seed a new
+        // resource client with sign-in state only, never a discovery bearer.
+        internal byte[]? SignInOnly()
+        {
+            if (bytes is not { Length: > 0 }) return null;
+            using var document = JsonDocument.Parse(bytes);
+            using var buffer = new MemoryStream(bytes.Length);
+            try
+            {
+                using (var writer = new Utf8JsonWriter(buffer))
+                {
+                    writer.WriteStartObject();
+                    foreach (var section in document.RootElement.EnumerateObject())
+                        if (section.Name is "Account" or "RefreshToken" or "IdToken" or "AppMetadata")
+                            section.WriteTo(writer);
+                    writer.WriteEndObject();
+                }
+                return buffer.ToArray();
+            }
+            finally { CryptographicOperations.ZeroMemory(buffer.GetBuffer()); }
         }
 
         public void Dispose()

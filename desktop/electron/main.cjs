@@ -4,7 +4,7 @@ const {spawn} = require('node:child_process')
 const {readFile} = require('node:fs/promises')
 const path = require('node:path')
 const {createInterface} = require('node:readline')
-const {documentURL, link, viewerFiles, trustedSender, allowPermission, requestJSON} = require('./policy.cjs')
+const {documentURL, link, viewerFiles, trustedSender, allowPermission, requestJSON, sidecarOptions} = require('./policy.cjs')
 
 const args = process.argv.slice(1)
 const smoke = args.length === 1 && args[0] === '--smoke'
@@ -67,7 +67,7 @@ function configureSession() {
 function attachHost(web) {
     // Dedicated, inherited pipes. No network listener or renderer-accessible shell.
     child = spawn(path.join(nativeRoot, 'Studio.Electron.Host.exe'), smoke ? ['--smoke'] : incoming ? [incoming] : [],
-        {cwd: nativeRoot, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']})
+        sidecarOptions(nativeRoot, smoke))
     child.on('error', fail)
     child.stdin.on('error', fail)
     child.on('close', () => { if (!quitting) fail() })

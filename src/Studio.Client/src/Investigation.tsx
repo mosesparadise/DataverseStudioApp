@@ -45,8 +45,8 @@ function Inspector({row: r, link, snapshot, api, allow, pick, initial}: InspectP
                 <span className="exception-count">1</span>}</button>)}</div>
         <div className={'inspector-content' + (details && allow ? ' has-reader' : '')} key={details && allow ? 'reader' : tab}>
             {!allow &&
-                <p className="live-muted"><Icon name="lock" size={13}/> Metadata only. Trace messages and exception text
-                    are disabled for this environment.</p>}
+                <p className="live-muted"><Icon name="lock" size={13}/> The current trace access setting
+                    hides trace messages and exception text.</p>}
             {details && allow ?
                 <DiagnosticReader section={tab === 'Exception' ? 'Exception' : 'Trace messages'} change={choose} row={r} snapshot={snapshot} api={api}/>
                 : tab === 'Evidence' ? link ? <><Facts

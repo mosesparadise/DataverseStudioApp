@@ -42,10 +42,12 @@ function allowPermission(window, web, permission, details) {
 
 // Only the native process handles authentication. A connection request describes
 // the method, never the credential, a certificate path or a target URL.
-const setupMethods = new Set(['microsoft', 'browser', 'pfx', 'installed', 'secret'])
-const methods = new Set([...setupMethods, 'reconnect', 'connectionString', 'saved'])
+const signInMethods = ['microsoft', 'browser', 'pfx', 'installed', 'secret']
+const setupMethods = new Set([...signInMethods, 'discover', 'discoverBrowser'])
+const methods = new Set([...signInMethods, 'reconnect', 'connectionString', 'saved', 'changeAccess'])
 const fields = {
-    session: [], ready: [], signout: [], confirm: [], cancel: [],
+    session: [], ready: [], signout: [], confirm: [], cancel: [], cancelConnect: [],
+    maskDetails: ['scope'],
     select: ['scope'], resolve: ['link'], share: ['scope', 'traceId'],
     removeEnvironment: ['scope', 'environmentId'], forget: ['scope', 'environmentId', 'live'],
     connect: ['scope', 'environmentId', 'method', 'setupMethod', 'remember', 'live'],
@@ -82,7 +84,8 @@ function requestJSON(message, smoke) {
         if (!methods.has(body.method) || body.live !== true || typeof body.remember !== 'boolean') return
         if (Object.hasOwn(body, 'setupMethod') &&
             (body.method !== 'connectionString' || !setupMethods.has(body.setupMethod))) return
-        if (body.method === 'saved' && (!Object.hasOwn(body, 'environmentId') || body.remember)) return
+        if (['saved', 'changeAccess'].includes(body.method) &&
+            (!Object.hasOwn(body, 'environmentId') || body.remember)) return
         if (['connectionString', 'reconnect'].includes(body.method) &&
             (Object.hasOwn(body, 'environmentId') || body.remember)) return
     }
@@ -92,4 +95,10 @@ function requestJSON(message, smoke) {
     if (json.length <= 20480) return json
 }
 
-module.exports = {documentURL, link, viewerFiles, trustedSender, allowPermission, requestJSON}
+// The sidecar is a WinExe with no console. STARTUPINFO.SW_HIDE suppresses
+// its first sign-in window even when WinForms reports the form is visible.
+function sidecarOptions(nativeRoot, smoke) {
+    return {cwd: nativeRoot, windowsHide: smoke, shell: false, stdio: ['pipe', 'pipe', 'ignore']}
+}
+
+module.exports = {documentURL, link, viewerFiles, trustedSender, allowPermission, requestJSON, sidecarOptions}

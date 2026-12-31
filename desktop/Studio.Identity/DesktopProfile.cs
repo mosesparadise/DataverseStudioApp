@@ -11,6 +11,11 @@ internal sealed record DesktopProfile(
     internal string? DisplayName { get; init; }
     internal string AccessLevel { get; init; } = "Metadata";
 
+    // Only a confirmed native choice for the current connection can carry "Unmasked".
+    // The catalog, saved sign-in and managed settings never accept that level.
+    internal DesktopProfile WithoutSessionAccess() =>
+        AccessLevel == "Unmasked" ? this with { AccessLevel = "Detail" } : this;
+
     private static readonly Dictionary<string, string> MicrosoftPins = new(StringComparer.Ordinal)
     {
         ["Origin"] = "STUDIO_DATAVERSE_ORIGIN",

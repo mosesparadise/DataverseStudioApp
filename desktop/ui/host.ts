@@ -1,7 +1,8 @@
 import type {Workspace} from '../../src/Studio.Client/src/contracts'
 
-export type Connection = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret' | 'reconnect' | 'connectionString' | 'saved'
-export type SetupMethod = Exclude<Connection, 'saved' | 'reconnect' | 'connectionString'>
+type SignInMethod = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret'
+export type Connection = SignInMethod | 'reconnect' | 'connectionString' | 'saved' | 'changeAccess'
+export type SetupMethod = SignInMethod | 'discover' | 'discoverBrowser'
 export type SavedEnvironment = {
     id: string
     name: string
@@ -14,6 +15,7 @@ export type SavedEnvironment = {
 }
 export type DesktopWorkspace = Workspace & {
     live: true
+    capabilities: Workspace['capabilities'] & {unmasked?: boolean}
 }
 export type DesktopState = {
     candidate: 'WPF' | 'Avalonia' | 'Electron'
@@ -40,6 +42,7 @@ export type Commands = {
     session: {}
     select: {scope: string}
     connect: {scope?: string; environmentId?: string; method: Connection; setupMethod?: SetupMethod; remember: boolean; live: true}
+    maskDetails: {scope: string}
     removeEnvironment: {scope?: string; environmentId?: string}
     forget: {live: true; scope?: string; environmentId?: string}
     resolve: {link: string}
@@ -49,6 +52,7 @@ export type Commands = {
 }
 export type Commit = <K extends keyof Commands>(action: K, body: Commands[K]) => Promise<DesktopState>
 type Actions = Commands & {
+    cancelConnect: {}
     search: object
     open: object
     detail: object
@@ -83,8 +87,9 @@ export function invoke<T>(action: keyof Actions, body: object = {}, signal?: Abo
         if (!port) return reject(new Error('Open this workspace from the Dataverse Studio desktop app.'))
         const id = ++cursor
         const abort = () => fail('Request cancelled.')
+        // The native sign-in deadline is five minutes. Allow time for IPC and the catalog write.
         const timer = window.setTimeout(() => fail('The desktop app did not respond. Try again.'),
-            action === 'connect' ? 300000 : 45000)
+            action === 'connect' ? 330000 : 45000)
         function clean() {
             window.clearTimeout(timer)
             pending.delete(id)

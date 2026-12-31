@@ -1,5 +1,5 @@
 import {
-    useEffect, useLayoutEffect, useMemo, useRef, useState,
+    createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
     type KeyboardEvent, type ReactNode, type RefObject
 } from 'react';
 import {createPortal} from 'react-dom';
@@ -11,6 +11,20 @@ import type {Detail, TraceApi, TraceRow} from './contracts';
 import {parseDiagnostics, type DiagnosticLine} from './diagnostics';
 import {exceptionLinks, findMatches, frameGroups, plainLines, tokensFor, type Match} from './reader';
 import './styles/reader.css';
+
+// Only a verified desktop workspace supplies this value. The web reader always requires masked data.
+export const UnmaskedSession = createContext<{maskNow: () => void; busy: boolean} | null>(null);
+
+export function UnmaskedWarning() {
+    const session = useContext(UnmaskedSession);
+    if (!session) return null;
+    return <div className="reader-warning">
+        <Icon name="alert" size={17}/>
+        <span role="status"><strong>Unmasked for this session.</strong> Text may contain credentials or personal data.</span>
+        <Btn kind="text-btn" icon="shield" disabled={session.busy} onClick={session.maskNow}
+            title="Restore masking and clear this investigation">Mask now</Btn>
+    </div>;
+}
 
 type Section = 'Trace messages' | 'Exception';
 type Props = {
@@ -61,6 +75,7 @@ export function DiagnosticReader({section, change, row, snapshot, api}: Props) {
                 </div>
                 <Tool label="Close expanded reader (Esc)" icon="close" onClick={()=>resize(false)}/>
             </header>
+            {expanded && <UnmaskedWarning/>}
             <div className="reader-stage" ref={tools}/>
         </dialog>
         <Field key={field} field={field} api={api} traceId={row.id} snapshot={snapshot} portal={expanded ? tools.current : null}
@@ -75,21 +90,27 @@ type FieldProps = {
 
 function Field(props: FieldProps) {
     const {api, snapshot, traceId, field, portal} = props;
+    const unmasked = useContext(UnmaskedSession) !== null;
     const [detail, set] = useState<Detail>(), [error, fail] = useState(''), [retry, attempt] = useState(0);
     useEffect(() => {
         const controller = new AbortController();
         fail('');
         api<Detail>('detail', {snapshotId:snapshot, traceId, field}, controller.signal)
-            .then(value=>{if (!controller.signal.aborted) set(value)})
+            .then(value=>{
+                if (controller.signal.aborted) return;
+                if (value.text && (value.unmasked ?? false) !== unmasked)
+                    fail('Trace access changed. Reopen the investigation to read this field.');
+                else set(value);
+            })
             .catch(e=>{if (!controller.signal.aborted) fail(reason(e))});
         return () => controller.abort();
-    }, [field, traceId, snapshot, api, retry]);
+    }, [field, traceId, snapshot, api, retry, unmasked]);
 
-    if (detail?.text && detail.state !== 'emptyOrRestricted')
-        return <Reader {...props} text={detail.text} clipped={detail.state === 'clipped'}/>;
+    if (detail?.text && detail.state !== 'emptyOrRestricted' && (detail.unmasked ?? false) === unmasked)
+        return <Reader {...props} text={detail.text} unmasked={unmasked} clipped={detail.state === 'clipped'}/>;
     const status = <div className="reader-status">
         {error ? <Notice danger>{error} <Btn onClick={()=>attempt(retry+1)}>Retry</Btn></Notice>
-            : !detail ? <span role="status">Reading masked text…</span>
+            : !detail ? <span role="status">Reading {unmasked ? 'unmasked' : 'masked'} text…</span>
             : <Notice>No {field === 'exceptiondetails' ? 'exception details' : 'trace messages'} were returned.
                 The field may be empty or restricted by Dataverse.</Notice>}
     </div>;
@@ -141,8 +162,11 @@ function capture(el: HTMLElement): Anchor {
     };
 }
 
-function Reader({field, portal, clipped, text, expand, savePosition, inlineHeight}: FieldProps & {text:string; clipped:boolean}) {
+function Reader({field, portal, clipped, text, expand, savePosition, inlineHeight, unmasked}: FieldProps & {
+    text:string; clipped:boolean; unmasked:boolean
+}) {
     const exception = field === 'exceptiondetails';
+    const visibility = unmasked ? 'Unmasked' : 'Masked';
     const [formatted, format] = useState(true), [wrap, setWrap] = useState(true), [font, setFont] = useState(13);
     const [query, setQuery] = useState(''), [only, filter] = useState(false), [selected, select] = useState(0);
     const [folded, fold] = useState(new Set<number>());
@@ -284,7 +308,7 @@ function Reader({field, portal, clipped, text, expand, savePosition, inlineHeigh
         <div className="reader-bar">
             <div className="reader-find">
                 <Icon name="search" size={15}/>
-                <input ref={input} aria-label="Find in masked text" type="search" spellCheck={false} maxLength={120}
+                <input ref={input} aria-label={'Find in '+visibility.toLowerCase()+' text'} type="search" spellCheck={false} maxLength={120}
                        autoComplete="off" placeholder="Find in text…" value={query} onChange={e=>find(e.target.value)}/>
                 {query && <span role="status" className="reader-count">
                     {count ? (current+1)+' / '+count+(index.limited?'+':'') : 'No matches'}
@@ -307,7 +331,7 @@ function Reader({field, portal, clipped, text, expand, savePosition, inlineHeigh
         {clipped && <div className="reader-note" role="status">This response was truncated by the server.</div>}
         {index.limited && <div className="reader-note" role="status">Showing the first 2,000 matches. Refine your search for more.</div>}
         <div className={'reader-scroll'+(wrap?' wrap':'')} ref={view} role="region" tabIndex={0}
-             aria-label={exception?'Masked exception details':'Masked trace messages'} style={{fontSize:font}}>
+             aria-label={visibility+(exception?' exception details':' trace messages')} style={{fontSize:font}}>
             {summary && !filtered && <div className="reader-summary">
                 <Icon name="error" size={18}/><div><strong>{summary.type}</strong>
                 <p>{summary.message}</p>
@@ -320,7 +344,7 @@ function Reader({field, portal, clipped, text, expand, savePosition, inlineHeigh
                 <div className="reader-empty">No lines matched. <button onClick={()=>find('')}>Clear search</button></div>}</div>
         </div>
         <footer className="reader-foot">
-            <span className="reader-info"><Icon name="shield" size={14}/>Masked · {filtered ? index.byLine.size+' of ':''}
+            <span className="reader-info"><Icon name={unmasked?'alert':'shield'} size={14}/>{visibility} · {filtered ? index.byLine.size+' of ':''}
                 {lines.length} {lines.length===1?'line':'lines'}</span>
             {sections.length>0 && !filtered && <select value="" aria-label="Jump to section" onChange={e=>jump(Number(e.target.value))}>
                 <option disabled value="">Jump to…</option>

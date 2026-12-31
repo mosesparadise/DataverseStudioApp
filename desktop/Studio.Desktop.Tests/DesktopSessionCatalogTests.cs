@@ -71,6 +71,64 @@ public sealed partial class DesktopSessionTests
     }
 
     [Theory]
+    [InlineData("WPF")]
+    [InlineData("Avalonia")]
+    [InlineData("Electron")]
+    public async Task ChangingTraceAccessUsesOnlyTheNativeSelectionAndStartsAFreshWorkspace(string candidate)
+    {
+        using var f = Catalog(candidate);
+        await f.Call("forget", new { environmentId = Personal.Id, live = true });
+        var first = await Switch(f, Personal.Id, method: "changeAccess");
+        Assert.Equal((Personal.Id, "changeAccess", false), f.Identity.LastSavedAttempt);
+        var scope = first.GetProperty("active").GetGuid();
+        var snapshot = await f.Open(scope);
+
+        // The native identity owns the new setting, not the caller.
+        f.Identity.Catalog[0] = Personal with { AccessLevel = "Metadata", Remembered = false };
+        var next = await Switch(f, Personal.Id, scope, "changeAccess");
+        var current = next.GetProperty("active").GetGuid();
+        Assert.NotEqual(scope, current);
+        Assert.False(next.GetProperty("workspaces")[0].GetProperty("capabilities").GetProperty("detail").GetBoolean());
+        await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Detail(current, snapshot));
+
+        var switched = await Switch(f, Application.Id, current, "changeAccess");
+        Assert.Equal((Application.Id, "changeAccess", false), f.Identity.LastSavedAttempt);
+        Assert.Equal(Application.Id, switched.GetProperty("selectedEnvironmentId").GetGuid());
+    }
+
+    [Fact]
+    public async Task ChangingAccessOnAnActiveEntryCannotSilentlySwitchTheCaller()
+    {
+        using var f = Catalog();
+        var scope = (await Switch(f, Personal.Id)).GetProperty("active").GetGuid();
+        var snapshot = await f.Open(scope);
+        f.Identity.SavedCaller = Guid.NewGuid();
+        var error = await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Personal.Id, scope, "changeAccess"));
+        Assert.Contains("different account", error.Message);
+        Assert.Equal(scope, (await f.Call("session")).GetProperty("active").GetGuid());
+        Assert.Equal("available", (await f.Detail(scope, snapshot)).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task ChangingTraceAccessRequiresAnEligibleSavedTargetAndCurrentScope()
+    {
+        using var f = Catalog();
+        const string method = "changeAccess";
+        await f.Call("forget", new { environmentId = Application.Id, live = true });
+        await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Application.Id, method: method));
+        await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Personal.Id, method: method, remember: true));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect", new { method, live = true, remember = false }));
+        var scope = await f.Connect();
+        await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Personal.Id, method: method));
+        await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Personal.Id, Guid.NewGuid(), method));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect",
+            new { method, scope, environmentId = Personal.Id, live = true, remember = false, accessLevel = "Detail" }));
+        Assert.Null(f.Identity.LastSavedAttempt);
+        Assert.Equal(scope, (await f.Call("session")).GetProperty("active").GetGuid());
+    }
+
+    [Theory]
     [InlineData("removeEnvironment")]
     [InlineData("forget")]
     public async Task InactiveChangeRetainsSnapshotAndPendingLinkWhileActiveChangeClosesSession(string action)
@@ -158,19 +216,21 @@ public sealed partial class DesktopSessionTests
         await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot));
     }
 
-    [Fact]
-    public async Task FailedSavedSwitchKeepsThePreviousSnapshotAndDoesNotExposeProviderErrors()
+    [Theory]
+    [InlineData("saved")]
+    [InlineData("changeAccess")]
+    public async Task FailedSavedSwitchKeepsThePreviousSnapshotAndDoesNotExposeProviderErrors(string method)
     {
         using var f = Catalog();
         var scope = await f.Connect();
         var snapshot = await f.Open(scope);
         f.Identity.FailToConnect = true;
-        var error = await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Application.Id, scope));
+        var error = await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Application.Id, scope, method));
         Assert.DoesNotContain(Marker, error.Message);
         Assert.Equal("available", (await f.Detail(scope, snapshot)).GetProperty("state").GetString());
         f.Identity.FailToConnect = false;
         f.Identity.DelayConnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var delayed = Switch(f, Application.Id, scope);
+        var delayed = Switch(f, Application.Id, scope, method);
         AssertEmpty(await f.Call("signout"));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => delayed.WaitAsync(TimeSpan.FromSeconds(5)));
         AssertEmpty(await f.Call("session"));
@@ -188,6 +248,7 @@ public sealed partial class DesktopSessionTests
         Assert.Equal(JsonValueKind.Null, state.GetProperty("selectedEnvironmentId").ValueKind);
         var environmentId = Application.Id;
         await Assert.ThrowsAsync<DesktopError>(() => Switch(f, environmentId));
+        await Assert.ThrowsAsync<DesktopError>(() => Switch(f, environmentId, method: "changeAccess"));
         await Assert.ThrowsAsync<DesktopError>(() => f.Call("forget", new { environmentId, live = true }));
         await Assert.ThrowsAsync<DesktopError>(() => f.Call("removeEnvironment", new { environmentId }));
         Assert.Null(f.Identity.LastSavedAttempt);

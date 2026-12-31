@@ -7,6 +7,24 @@ using Studio.Dataverse;
 
 namespace Studio.Identity;
 
+// Shared by the native discovery, manual setup and reconnect prompts only.
+// The connection-string parser and persisted environment format have no way to opt in.
+internal static class NativeTraceAccess
+{
+    private static readonly (string Level, string Caption)[] Options =
+    [
+        ("Metadata", "Metadata only"),
+        ("Classify", "Metadata and exception status"),
+        ("Detail", "Masked trace messages and exception details"),
+        ("Unmasked", "Unmasked trace messages and exception details (this session only)")
+    ];
+
+    internal static string[] Captions => Options.Select(option => option.Caption).ToArray();
+    internal static int Index(string level) => Array.FindIndex(Options, option => option.Level == level);
+    internal static string Level(int index) =>
+        index >= 0 && index < Options.Length ? Options[index].Level : "Metadata";
+}
+
 // Ephemeral, native-only input. Persist only the verified target fields, never this object.
 internal sealed class ConnectionInput : IDisposable
 {
@@ -160,7 +178,7 @@ internal sealed class ConnectionInput : IDisposable
         if (label is { Length: > 80 } ||
             label?.Any(c => c is ';' or '=' || char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format) == true)
             throw new InvalidOperationException("Enter a short, plain environment name.");
-        if (access is not ("Metadata" or "Classify" or "Detail")) throw Invalid();
+        if (NativeTraceAccess.Index(access) < 0) throw Invalid();
 
         return new ConnectionInput
         {

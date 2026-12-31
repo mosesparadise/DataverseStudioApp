@@ -8,6 +8,9 @@ internal sealed class DesktopWorkspace(LiveAccess access, string level) : IDispo
 {
     private readonly CancellationTokenSource revoked = new();
     internal LiveAccess Live { get; } = access;
+    internal bool Unmasked => level == "Unmasked";
+    private bool CanReadDetails => level == "Detail" || Unmasked;
+    private bool CanClassify => level == "Classify" || CanReadDetails;
     internal Guid Scope { get; } = Guid.NewGuid();
     internal CancellationToken Cancellation => revoked.Token;
     internal sealed record Selection(Guid Id, DateTimeOffset Until, Dictionary<Guid, Guid?> Rows);
@@ -23,7 +26,7 @@ internal sealed class DesktopWorkspace(LiveAccess access, string level) : IDispo
             name = env.Name, tenantLabel = env.Name, url = env.ResourceOrigin.GetLeftPart(UriPartial.Authority),
             account = Live.Account, scope = Scope, live = true, method = Live.Application ? "direct" : "microsoft",
             kind = "unknown", capture = Live.Target.Capture,
-            capabilities = new { classify = level is "Classify" or "Detail", detail = level == "Detail" }
+            capabilities = new { classify = CanClassify, detail = CanReadDetails, unmasked = Unmasked }
         };
     }
 
@@ -31,8 +34,8 @@ internal sealed class DesktopWorkspace(LiveAccess access, string level) : IDispo
     {
         if (Scope != scope || revoked.IsCancellationRequested || Live.Expires <= DateTimeOffset.UtcNow)
             throw new DesktopError("This workspace changed or expired. Review the connection.");
-        if (classify && level is not ("Classify" or "Detail") || detail && level != "Detail")
-            throw new DesktopError("This account does not have the required trace access.");
+        if (classify && !CanClassify || detail && !CanReadDetails)
+            throw new DesktopError("The current trace access setting does not allow this request.");
     }
 
     public void Dispose()

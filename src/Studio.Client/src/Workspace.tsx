@@ -343,7 +343,7 @@ export function Workspace({active, page, go, api, autoLoad, reopen, initialTrace
         <Metrics rows={rows}/>
         <Query filters={filters} change={change} busy={busy} run={run} canClassify={canClassify}/>
         <div className="results-meta"><span aria-live="polite"><Icon name="info" size={13}/>
-            {busy ? 'Searching Dataverse…' : error && !result ? 'Search failed' : rows.length + (rows.length === 1 ? ' match · ' : ' matches · ') + describe(applied) + (applied.classify ? ' · Classification requested' : ' · Metadata only')}
+            {busy ? 'Searching Dataverse…' : error && !result ? 'Search failed' : rows.length + (rows.length === 1 ? ' match · ' : ' matches · ') + describe(applied) + (applied.classify ? ' · Exception classification requested' : ' · Exception classification off')}
             {JSON.stringify(filters) !== JSON.stringify(applied) && ' · Unapplied changes'}
             {JSON.stringify(filters) !== JSON.stringify(defaultFilters) &&
                 <Btn kind="text-btn" onClick={() => submit(defaultFilters)}>Clear filters</Btn>}</span>

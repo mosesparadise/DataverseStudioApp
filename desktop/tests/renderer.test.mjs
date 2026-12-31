@@ -5,8 +5,8 @@ import {test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 
-// Fixtures belong only to this test process. The renderer receives the already masked reply
-// expected from DesktopSession, whose actual masking and authorization are tested in .NET.
+// Fixtures belong only to this test process. The renderer receives the field authorized
+// by DesktopSession, whose actual masking and authorization are tested in .NET.
 const origin = 'https://studio.test'
 const dist = fileURLToPath(new URL('../ui/dist/', import.meta.url))
 const id = n => '00000000-0000-4000-a000-' + String(n).padStart(12, '0')
@@ -33,14 +33,14 @@ const message = [
     '[ERROR] Stopped before update'
 ].join('\n')
 
-function makeHost() {
+function makeHost({unmasked = false} = {}) {
     let scope = null, snapshotId
     let revision = 10
     const calls = []
     const workspaces = () => scope ? [{
         id: id(6), tenantId: id(7), organizationId: id(6), url: origin, name: 'Renderer test',
         scope, live: true, method: 'microsoft', account: 'Unit ' + scope.slice(-2),
-        capabilities: {detail: true, classify: true}, capture: 'all', kind: 'unknown'
+        capabilities: {detail: true, classify: true, unmasked}, capture: 'all', kind: 'unknown'
     }] : []
     const state = () => ({
         candidate: 'Electron', automation: false, liveConfigured: true, environmentName: 'Renderer test',
@@ -63,6 +63,14 @@ function makeHost() {
         }
         assert.ok(scope)
         assert.equal(body.scope, scope)
+        if (action === 'maskDetails') {
+            assert.ok(unmasked)
+            assert.deepEqual(body, {scope})
+            unmasked = false
+            scope = id(++revision)
+            snapshotId = undefined
+            return state()
+        }
         const rows = [root, child].map(row => ({...row, hasException: body.classify ? row === child : null}))
         if (action === 'search') {
             const hits = rows.filter(row => (!body.typeName || body.typeName === row.typeName) &&
@@ -84,7 +92,10 @@ function makeHost() {
         assert.equal(body.snapshotId, snapshotId)
         assert.equal(body.traceId, child.id)
         assert.ok(['messageblock', 'exceptiondetails'].includes(body.field))
-        return {state: 'available', text: body.field === 'messageblock' ? message : exception}
+        assert.deepEqual(Object.keys(body).sort(), ['field', 'scope', 'snapshotId', 'traceId'])
+        const text = body.field === 'messageblock' ? message : exception
+        return unmasked ? {state: 'available', unmasked, text: text.replace('[redacted]', 'sensitive-fixture@example.test')} :
+            {state: 'available', text}
     }
     return {calls, handle}
 }
@@ -109,8 +120,8 @@ async function mount(t, host = makeHost()) {
         errors.push('Unexpected request ' + url.origin + url.pathname)
         return route.abort()
     })
-    await page.exposeFunction('handleTestRequest', request => {
-        try { return {id: request.id, result: host.handle(request)} }
+    await page.exposeFunction('handleTestRequest', async request => {
+        try { return {id: request.id, result: await host.handle(request)} }
         catch (e) { errors.push(e.message); return {id: request.id, error: 'Invalid test request'} }
     })
     await page.addInitScript(() => {
@@ -174,13 +185,20 @@ function setupHost({locked = false, choices = []} = {}) {
 test('Add environment offers all authentication methods and passes only a method hint to the native dialog',
     {timeout: 30000}, async t => {
     const choices = [
-        ['Microsoft account', 'microsoft'], ['Microsoft in browser', 'browser'], ['Client secret', 'secret'],
+        ['Microsoft account', 'discover'], ['Microsoft in browser', 'discoverBrowser'],
+        ['Microsoft account with URL', 'microsoft'], ['Microsoft in browser with URL', 'browser'],
+        ['Client secret', 'secret'],
         ['Installed certificate', 'installed'], ['PFX file', 'pfx'], ['Paste a connection string', undefined]
     ]
     const {page, calls, errors} = await mount(t, setupHost({choices: choices.map(([, method]) => method)}))
     const add = button(page, 'Add environment')
     const dialog = page.getByRole('dialog', {name: 'Add environment', exact: true})
+    const enterUrl = dialog.getByText('Environment missing? Enter its URL', {exact: true})
     await add.click()
+    await dialog.getByText(/without entering a URL/).waitFor()
+    await button(dialog, 'Microsoft account').waitFor()
+    assert.equal(await button(dialog, 'Microsoft account with URL').count(), 0)
+    await enterUrl.click()
     for (const [label] of choices) await button(dialog, label).waitFor()
     assert.equal(await dialog.locator('input, textarea, select').count(), 0)
     for (const width of [360, 760, 1024, 1450]) {
@@ -192,12 +210,80 @@ test('Add environment offers all authentication methods and passes only a method
     assert.ok(calls.every(c => c.action !== 'connect'))
     for (const [label] of choices) {
         await add.click()
+        if (label.endsWith('with URL')) await enterUrl.click()
         await button(dialog, label).click()
         await dialog.waitFor({state: 'hidden'})
         await button(page, 'Environments').click()
     }
     assert.equal(calls.filter(c => c.action === 'connect').length, choices.length)
     assert.deepEqual(errors, [])
+})
+
+test('failed discovery keeps the current investigation and offers direct Microsoft sign-in by URL', async t => {
+    const host = setupHost({choices: ['discover']})
+    const request = host.handle
+    host.handle = data => {
+        if (data.action === 'connect' && data.body.setupMethod === 'discoverBrowser') {
+            assert.deepEqual(data.body, {method: 'connectionString', setupMethod: 'discoverBrowser',
+                live: true, remember: false, scope: id(101)})
+            throw new Error('Discovery failed')
+        }
+        return request(data)
+    }
+    const {page, calls, errors} = await mount(t, host)
+    await button(page, 'Add environment').click()
+    await button(page, 'Microsoft account').click()
+    await page.getByLabel('Search traces').fill('Keep my investigation')
+    await button(page, 'Environments').click()
+    await button(page, 'Add environment').click()
+    await button(page, 'Microsoft in browser').click()
+    const dialog = page.getByRole('dialog', {name: 'Add environment', exact: true})
+    await dialog.getByRole('alert').waitFor()
+    await dialog.getByText('Environment missing? Enter its URL', {exact: true}).click()
+    await button(dialog, 'Microsoft in browser with URL').waitFor()
+    await button(dialog, 'Close dialog').click()
+    await button(page, 'Trace Explorer').click()
+    assert.equal(await page.getByLabel('Search traces').inputValue(), 'Keep my investigation')
+    assert.deepEqual(calls.filter(c => c.action === 'connect').map(c => c.body.setupMethod), ['discover'])
+    assert.deepEqual(errors, ['Discovery failed'])
+})
+
+test('pending discovery can be cancelled and retried without ending the current session', async t => {
+    const host = setupHost({choices: ['discover', 'discoverBrowser']})
+    const request = host.handle
+    let interrupt, cancellations = 0
+    host.handle = data => {
+        if (data.action === 'connect' && data.body.scope && data.body.setupMethod === 'discover')
+            return new Promise((_, reject) => { interrupt = reject })
+        if (data.action === 'cancelConnect') {
+            assert.deepEqual(data.body, {})
+            cancellations++
+            interrupt(new Error('Discovery cancelled'))
+            return {}
+        }
+        return request(data)
+    }
+    const {page, calls, errors} = await mount(t, host)
+    await button(page, 'Add environment').click()
+    await button(page, 'Microsoft account').click()
+    await page.getByLabel('Search traces').fill('Keep this search')
+    await button(page, 'Environments').click()
+    await button(page, 'Add environment').click()
+    const dialog = page.getByRole('dialog', {name: 'Add environment', exact: true})
+    await button(dialog, 'Microsoft account').click()
+    assert.equal(await button(dialog, 'Microsoft in browser').isDisabled(), true)
+    await button(dialog, 'Cancel connection').click()
+    await dialog.getByRole('alert').waitFor()
+    assert.equal(cancellations, 1)
+    await button(dialog, 'Close dialog').click()
+    await button(page, 'Trace Explorer').click()
+    assert.equal(await page.getByLabel('Search traces').inputValue(), 'Keep this search')
+    await button(page, 'Environments').click()
+    await button(page, 'Add environment').click()
+    await button(dialog, 'Microsoft in browser').click()
+    await page.getByLabel('Search traces').waitFor()
+    assert.equal(calls.findLast(c => c.action === 'connect').body.scope, id(101))
+    assert.deepEqual(errors, ['Discovery cancelled'])
 })
 
 test('first connection, session-only switch, removal and sign-out use native commands without credentials', {timeout: 30000}, async t => {
@@ -223,6 +309,7 @@ test('first connection, session-only switch, removal and sign-out use native com
     await environments.click()
     await page.getByRole('heading', {name: 'Temporary target'}).waitFor()
     await page.getByText('Session only.', {exact: true}).waitFor()
+    assert.equal(await button(page, /Change trace access/).count(), 0)
     await button(page.locator('main'), 'Connect an identity').click()
     const dialog = page.getByRole('dialog', {name: 'Connect an identity'})
     await button(dialog, 'Add environment').click()
@@ -260,6 +347,7 @@ test('managed launch settings do not allow native environment changes', async t 
     await page.getByRole('dialog', {name: 'Connect an identity'}).waitFor()
     assert.equal(await page.locator('[data-test=add-environment]').count(), 0)
     assert.equal(await button(page, 'Remove saved environment').count(), 0)
+    assert.equal(await button(page, /Change trace access/).count(), 0)
     assert.ok(calls.every(c => c.action === 'session' || c.action === 'ready'))
     assert.deepEqual(errors, [])
 })
@@ -284,7 +372,8 @@ function catalogHost({sessionWarning} = {}) {
             id: selected.id, tenantId: id(7), organizationId: selected.id, url: 'https://' + selected.host,
             name: selected.name, account: selected.application ? 'Application user' : 'Microsoft account',
             method: selected.application ? 'direct' : 'microsoft', scope, live: true,
-            capabilities: {detail: selected.accessLevel === 'Detail', classify: true}, capture: 'unknown', kind: 'unknown'
+            capabilities: {detail: selected.accessLevel === 'Detail', classify: selected.accessLevel !== 'Metadata'},
+            capture: 'unknown', kind: 'unknown'
         }] : []
     })
     return {entries, calls, handle({action, body}) {
@@ -306,8 +395,9 @@ function catalogHost({sessionWarning} = {}) {
         if (action === 'connect') {
             const {method, remember} = body
             assert.deepEqual(body, {method, remember, live: true, ...reference})
-            assert.ok(method === 'saved' ? !remember && (!item.application || item.remembered) :
+            assert.ok(['saved', 'changeAccess'].includes(method) ? !remember && (!item.application || item.remembered) :
                 item.application ? ['secret', 'pfx', 'installed'].includes(method) : ['browser', 'microsoft'].includes(method))
+            if (method === 'changeAccess') item.accessLevel = item.accessLevel === 'Detail' ? 'Classify' : 'Detail'
             if (remember) item.remembered = true
             selected = item
             scope = id(++revision)
@@ -328,6 +418,50 @@ function catalogHost({sessionWarning} = {}) {
         return state()
     }}
 }
+
+test('changing trace access opens the native chooser for a saved target and refreshes capabilities only on success',
+    {timeout: 30000}, async t => {
+    const host = catalogHost()
+    const request = host.handle
+    let cancelOnce = true
+    host.handle = data => {
+        if (data.action === 'connect' && data.body.method === 'changeAccess' && cancelOnce) {
+            cancelOnce = false
+            throw new Error('Expected cancelled access change')
+        }
+        return request(data)
+    }
+    const {page, calls, errors} = await mount(t, host)
+    const footer = page.locator('footer.d-status')
+    await button(page, 'Reconnect Operations').click()
+    await footer.getByText(/Metadata only is selected.*without requesting/).waitFor()
+    await page.getByLabel('Search traces').fill('Current investigation')
+    await button(page, 'Change trace access · Metadata only').click()
+    await page.getByRole('alert').waitFor()
+    assert.equal(await page.getByLabel('Search traces').inputValue(), 'Current investigation')
+    assert.ok(calls.every(c => c.action !== 'detail'))
+    await button(footer, 'Change trace access').click()
+    await button(page, 'Change trace access · Masked details').waitFor()
+    assert.equal(await page.getByLabel('Search traces').inputValue(), '')
+    assert.deepEqual(calls.findLast(c => c.action === 'connect').body,
+        {environmentId: id(41), live: true, scope: id(201), method: 'changeAccess', remember: false})
+    await button(page, 'Switch environment').click()
+    await button(page, 'Sign-in options for Operations').click()
+    const dialog = page.getByRole('dialog', {name: 'Connect an identity'})
+    await button(dialog, 'Change trace access').click()
+    await footer.getByText(/Exception status is selected/).waitFor()
+    assert.deepEqual(calls.findLast(c => c.action === 'connect').body,
+        {environmentId: id(41), live: true, scope: id(202), method: 'changeAccess', remember: false})
+    assert.ok(host.entries[1].remembered)
+    await button(page, 'Sign out').click()
+    await button(page.getByRole('listitem', {name: /sales-east/}), 'Sign-in options for Sales').click()
+    await button(dialog, 'Change trace access').click()
+    await button(page, 'Change trace access · Masked details').waitFor()
+    assert.deepEqual(calls.findLast(c => c.action === 'connect').body,
+        {environmentId: id(43), live: true, method: 'changeAccess', remember: false})
+    assert.equal(host.entries[3].remembered, false)
+    assert.deepEqual(errors, ['Expected cancelled access change'])
+})
 
 test('the saved list refreshes, searches and switches by ID while preserving the active scope on unrelated changes',
     {timeout: 30000}, async t => {
@@ -400,6 +534,7 @@ test('saved applications without credentials and Microsoft browser sign-in suppo
     const dialog = page.getByRole('dialog', {name: 'Connect an identity'})
     const lastConnect = () => calls.findLast(c => c.action === 'connect').body
     await button(item('finance'), 'Connect Finance').click()
+    assert.equal(await button(dialog, 'Change trace access').count(), 0)
     await dialog.getByLabel('Sign-in method').selectOption('installed')
     await dialog.getByLabel('Remember credentials on this device').check()
     await button(dialog, 'Connect').click()
@@ -471,6 +606,60 @@ async function scrollThrough(dialog, region) {
     assert.equal(await region.evaluate(el => el.scrollTop), 0)
 }
 
+test('unmasked sessions label both readers and Mask now clears the investigation without reconnecting', async t => {
+    const {page, calls, errors} = await mount(t, makeHost({unmasked: true}))
+    const inspector = page.getByRole('region', {name: 'Selected execution details'})
+    const dialog = page.getByRole('dialog', {name: 'Expanded execution details'})
+    const privateText = 'sensitive-fixture@example.test'
+    await button(page, 'Sign in to Renderer test').click()
+    await page.locator('header.d-topbar').getByText('Unmasked details').waitFor()
+    await page.locator('.reader-warning').getByText(/Unmasked for this session.*credentials/).waitFor()
+    await button(page, 'Mask now').waitFor()
+    await button(page, 'CheckLine').click()
+    await button(inspector, 'Trace messages').click()
+    const trace = inspector.getByRole('region', {name: 'Unmasked trace messages'})
+    await trace.waitFor()
+    assert.ok((await trace.textContent()).includes(privateText))
+    await button(inspector, 'Expand').click()
+    await button(dialog, 'Exception').click()
+    const exception = dialog.getByRole('region', {name: 'Unmasked exception details'})
+    await exception.waitFor()
+    assert.ok((await exception.textContent()).includes(privateText))
+    await dialog.getByRole('searchbox', {name: 'Find in unmasked text'}).fill(privateText)
+    await dialog.getByText('1 / 1', {exact: true}).waitFor()
+    assert.equal(await button(dialog, /Copy/).count(), 0)
+    await dialog.getByText(/Unmasked for this session/).waitFor()
+    await button(dialog, 'Mask now').click()
+    await page.locator('header.d-topbar').getByText('Masked details', {exact: true}).waitFor()
+    assert.equal(await page.locator('.reader,.reader-warning').count(), 0)
+    assert.ok(!(await page.locator('body').textContent()).includes(privateText))
+    assert.equal(calls.filter(c => c.action === 'connect').length, 1)
+    assert.equal(calls.filter(c => c.action === 'maskDetails').length, 1)
+    assert.ok(!JSON.stringify(calls).includes(privateText))
+    await button(page, 'CheckLine').click()
+    await button(inspector, 'Trace messages').click()
+    const masked = inspector.getByRole('region', {name: 'Masked trace messages'})
+    await masked.waitFor()
+    assert.match(await masked.textContent(), /\[redacted\]/)
+    assert.ok(!(await masked.textContent()).includes(privateText))
+    assert.deepEqual(errors, [])
+})
+
+test('a response marked unmasked is never displayed in a masked workspace', async t => {
+    const host = makeHost()
+    const request = host.handle
+    host.handle = data => data.action === 'detail' ?
+        {state: 'available', text: 'unauthorized-fixture', unmasked: true} : request(data)
+    const {page, errors} = await mount(t, host)
+    await button(page, 'Sign in to Renderer test').click()
+    await button(page, 'CheckLine').click()
+    await button(page, 'Trace messages').click()
+    await page.getByText(/Trace access changed/).waitFor()
+    assert.doesNotMatch(await page.locator('body').textContent(), /unauthorized-fixture/)
+    assert.equal(await page.locator('.reader').count(), 0)
+    assert.deepEqual(errors, [])
+})
+
 test('classify, inspect and clear populated diagnostics in the packaged desktop renderer', {timeout: 45000}, async t => {
     const {page, calls, errors} = await mount(t)
     const inspector = page.getByRole('region', {name: 'Selected execution details'})
@@ -490,6 +679,8 @@ test('classify, inspect and clear populated diagnostics in the packaged desktop 
     const range = page.getByLabel('Time range')
     const lastQuery = () => calls.findLast(c => c.action === 'search').body
     assert.equal(lastQuery().classify, false)
+    await page.locator('.results-meta').getByText(/Exception classification off/).waitFor()
+    assert.doesNotMatch(await page.locator('.results-meta').innerText(), /Metadata only/)
     assert.equal(await range.inputValue(), '1440')
     assert.equal(lastQuery().from, '2025-03-09T14:00:00.000Z')
     await range.selectOption('10080')
@@ -507,6 +698,7 @@ test('classify, inspect and clear populated diagnostics in the packaged desktop 
     await page.getByRole('checkbox', {name: /Classify exceptions/}).check()
     await button(page, 'Search').click()
     await page.getByText('1 recorded exception', {exact: true}).waitFor()
+    await page.locator('.results-meta').getByText(/Exception classification requested/).waitFor()
     const query = lastQuery()
     assert.equal(query.from, '2025-03-08T05:00:00.000Z')
     assert.equal(query.to, '2025-03-10T04:00:00.000Z')

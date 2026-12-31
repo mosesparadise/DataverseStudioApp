@@ -15,6 +15,7 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-landing .welcome-panel > div { min-width: 0 }
 .d-landing .welcome-panel .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: 1.5px }
 .d-landing .welcome-panel .live-notice { margin: 16px 0 0 }
+.d-landing .welcome-panel .modal-footer .primary { width: auto; height: auto; margin-top: 0; font-size: 12px }
 .d-trace-mark { width: min(100%, 430px); margin-bottom: clamp(24px, 5vh, 60px) }
 .d-options { display: grid; gap: 10px; margin-top: 26px }
 .d-options .btn { white-space: normal; font-size: 14px; min-height: 45px; height: auto; margin: 0 }
@@ -37,9 +38,10 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-method:focus-visible { outline: 2px solid var(--accent) }
 .d-setup details { font-size: 13px }
 .d-setup summary { cursor: pointer; color: var(--accent); font-weight: 600 }
+.d-setup .d-method-group { margin-top: 12px }
 .d-setup details code { display: block; padding: 10px; background: var(--surface-alt); font-size: 12px; border-radius: 6px; line-height: 1.6; user-select: text }
 .d-setup details p { font-size: 13px; margin: 10px 0 }
-.d-setup details strong { font: 12px var(--mono); color: var(--strong) }
+.d-setup details p strong { font: 12px var(--mono); color: var(--strong) }
 .d-landing .welcome-panel .text-btn { margin-top: 12px; white-space: normal; height: auto; padding-block: 8px }
 .d-change { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px }
 .d-environment-hint { color: var(--secondary); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere }
@@ -49,6 +51,8 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 .d-target svg { color: var(--accent) }
 .d-target small { display: block; margin-top: 3px; color: var(--secondary); font-size: 12px }
 .d-target > div, .d-environment-panel { min-width: 0; overflow-wrap: anywhere }
+.d-access { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-bottom: 14px; border-bottom: 1px solid var(--border) }
+.d-form .d-access small { flex: 1 1 220px; line-height: 1.5; font-size: 12px; color: var(--secondary); margin: 0 }
 .d-catalog { container: saved / inline-size; margin-top: 20px; min-width: 0; overflow-wrap: anywhere }
 .d-environment-panel .d-catalog { margin-top: 0 }
 .d-catalog-head, .d-catalog-head h2, .d-catalog-search, .d-catalog-actions, .d-catalog-actions strong {
@@ -106,7 +110,16 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
 }
 .d-tools { flex-wrap: wrap; padding-block: 8px; justify-content: flex-end }
 .d-tools .badge { font-size: 11px; padding: 5px 8px }
+.reader-warning {
+    display: flex; align-items: center; gap: 10px; text-align: left; padding: 5px 20px;
+    background: var(--amber-soft); border-bottom: 1px solid var(--amber); color: var(--strong); font-size: 13px
+}
+.reader-warning > .icon { flex-shrink: 0; color: var(--amber) }
+.reader-warning .text-btn { margin-left: auto; flex-shrink: 0; min-height: 30px; text-decoration: underline }
+.app-shell > .reader-warning { position: sticky; top: 0; z-index: 22 }
+:root:has(.app-shell > .reader-warning) { scroll-padding-top: 5rem }
 .d-tools .status-unknown { color: var(--secondary) }
+.d-tools button.status-unknown:enabled:is(:hover, :focus-visible) { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent) }
 .d-tools .d-account { max-width: 190px; padding-inline: 10px; height: 34px; font-weight: 500 }
 .d-tools .d-account span, .d-tabs button span, .d-list-row > span, .sidebar .profile > span:nth-child(2) {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0
@@ -137,6 +150,8 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
     justify-content: space-between; padding: 12px 28px; border-top: 1px solid var(--border);
     background: var(--surface); color: var(--secondary); font-size: 11px; flex-wrap: wrap
 }
+.d-status .text-btn { min-height: 0; text-decoration: underline; text-underline-offset: 3px }
+.d-status .icon { flex-shrink: 0 }
 .modal.live-dialog:has(.d-executions) { width: min(1000px, 95vw) }
 .d-executions p { margin-block: 9px; font-size: 12px }
 .d-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 16px }

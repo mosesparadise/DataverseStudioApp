@@ -4,7 +4,8 @@ import {Btn, Copy, Dialog, Empty, Facts, Heading, Notice, Tool} from '../../src/
 import {Icon, Logo, type SymbolName} from '../../src/Studio.Client/src/Icon'
 import type {Page, TraceApi} from '../../src/Studio.Client/src/contracts'
 import {Workspace} from '../../src/Studio.Client/src/Workspace'
-import {accessNote, AddEnvironment, ConnectionDialog, EnvironmentHint, Landing, level, RemoveEnvironment, SavedEnvironments} from './Access'
+import {UnmaskedSession, UnmaskedWarning} from '../../src/Studio.Client/src/DiagnosticReader'
+import {accessNote, AddEnvironment, ConnectionDialog, EnvironmentHint, Landing, level, RemoveEnvironment, SavedEnvironments, traceAccessAction, unmasked} from './Access'
 import {LoadedRows} from './LoadedRows'
 import {invoke, listen, type Commit, type DesktopState, type DesktopWorkspace} from './host'
 import {smoke} from './smoke'
@@ -47,6 +48,7 @@ function Studio({initial}: {initial: DesktopState}) {
     const [pagesByTab, setPages] = useState<Record<string, Page>>({})
     const [mobile, menu] = useState(false)
     const [busy, wait] = useState(false)
+    const [masking, setMasking] = useState(false)
     const [issue, warn] = useState(initial.sessionWarning || '')
     const [dark, setDark] = useState(() => localStorage.getItem('desktop.theme') === 'dark')
     const [zoom, resize] = useState(100)
@@ -103,6 +105,17 @@ function Studio({initial}: {initial: DesktopState}) {
     }, [close, commit, failed])
     const catalog = !state.automation && !state.configLocked && !!state.environments
     const selectedItem = state.environments?.find(item => item.id === state.selectedEnvironmentId)
+    const changeAccess = traceAccessAction({state, active, commit, busy}, selectedItem)
+    const editAccess = changeAccess && (() => void changeAccess().catch(failed))
+    const sensitive = active && unmasked(active)
+    const badge = 'badge ' + (sensitive ? 'status-exception' : 'status-unknown')
+    function maskNow() {
+        if (!active || busy || !sensitive) return
+        // Unmount any original text immediately, even while the new masked scope is in flight.
+        setMasking(true)
+        void commit('maskDetails', {scope: active.scope}).catch(failed).finally(() => setMasking(false))
+    }
+    const unmaskedSession = sensitive ? {maskNow, busy} : null
     function switchEnvironment() {
         if (busy) return
         if (!catalog) return go('Environments')
@@ -227,8 +240,11 @@ function Studio({initial}: {initial: DesktopState}) {
                     </div>
                     <div className="d-tools">
                         <span className="badge status-completed"><span className="dot"/>Live · Read-only</span>
-                        <span className="badge status-unknown" title={accessNote(active)}>
-                            <Icon name="shield" size={13}/>{level(active)}</span>
+                        {editAccess ? <button className={badge} disabled={busy} aria-haspopup="dialog"
+                            aria-label={'Change trace access · ' + level(active)} title={accessNote(active) + ' Click to change trace access.'}
+                            onClick={editAccess}><Icon name="shield" size={13}/>{level(active)}<Icon name="down" size={12}/></button> :
+                            <span className={badge} title={accessNote(active)}>
+                                <Icon name="shield" size={13}/>{level(active)}</span>}
                         <Tool icon="link" label="Open link (Ctrl K)" onClick={() => {type(''); show('open')}}/>
                         <Tool icon={dark ? 'sun' : 'moon'} label="Toggle colour theme" onClick={toggle}/>
                         <Btn icon="shield" className="d-account" aria-label="Connect an identity" onClick={account} disabled={busy}>
@@ -237,14 +253,17 @@ function Studio({initial}: {initial: DesktopState}) {
                         <Btn className="d-signout" disabled={busy} onClick={signout}>Sign out</Btn>
                     </div>
                 </header>
+                <UnmaskedSession value={unmaskedSession}><UnmaskedWarning/></UnmaskedSession>
                 <main className="main-content">
                     {issue && <Notice danger>{issue} <Btn kind="text-btn" onClick={() => warn('')}>Dismiss</Btn></Notice>}
                     {state.workspaces.filter(w => visited.has(w.scope)).map(w => {
                         const current = w.scope === state.active
                         return <div key={w.id} className={current ? 'd-active' : 'd-background'} hidden={!current}>
-                            <InvestigationTab key={w.scope + (targets[w.scope]?.revision || '')}
-                                w={w} page={pagesByTab[w.scope] ?? 'Trace Explorer'} target={targets[w.scope]}
-                                share={share} go={go}/>
+                            <UnmaskedSession value={current ? unmaskedSession : null}>
+                                {!masking && <InvestigationTab key={w.scope + (targets[w.scope]?.revision || '')}
+                                    w={w} page={pagesByTab[w.scope] ?? 'Trace Explorer'} target={targets[w.scope]}
+                                    share={share} go={go}/>}
+                            </UnmaskedSession>
                         </div>
                     })}
                     {page === 'Environments' && <>
@@ -297,7 +316,10 @@ function Studio({initial}: {initial: DesktopState}) {
                     </>}
                 </main>
                 <footer className="d-status"><span>Dataverse Studio · {state.candidate}</span>
-                    <span><Icon name="shield" size={13}/>{accessNote(active)}</span>
+                    <span><Icon name="shield" size={13}/>{accessNote(active)}
+                        {editAccess && !active.capabilities.detail && <Btn kind="text-btn" disabled={busy}
+                            aria-haspopup="dialog" onClick={editAccess}>Change trace access</Btn>}
+                    </span>
                 </footer>
             </div>
         </>}

@@ -166,6 +166,9 @@ public class ConnectionInputTests
     [InlineData("TenantId=common")]
     [InlineData("DisplayName=private-marker")]
     [InlineData("AccessLevel=Detail")]
+    [InlineData("AccessLevel=Unmasked")]
+    [InlineData("Unmasked=true")]
+    [InlineData("TraceAccess=Unmasked")]
     [InlineData("RememberEnvironment=true")]
     [InlineData("private-marker=forbidden")]
     [InlineData("ClientSecret=\"private-marker")]
@@ -201,6 +204,19 @@ public class ConnectionInputTests
         Assert.Throws<InvalidOperationException>(() => ConnectionInput.Parse(Common +
             "AuthType=OAuth;RedirectUri=ms-appx-web://microsoft.aad.brokerplugin/" + Client,
             null, "browser", null, "Detail", false));
+    }
+
+    [Fact]
+    public void UnmaskedSessionRequiresASeparateNativeSelection()
+    {
+        using var original = ConnectionInput.Parse(Common);
+        using var explicitChoice = ConnectionInput.Parse(Common, null, null, null, "Unmasked", true);
+        using var guided = ConnectionInput.FromFields(Origin, Client, "browser", Tenant, "", "Unmasked", false);
+        Assert.Equal("Metadata", original.AccessLevel);
+        Assert.Equal("Unmasked", explicitChoice.AccessLevel);
+        Assert.Equal("Unmasked", guided.AccessLevel);
+        Assert.False(guided.RememberEnvironment);
+        Assert.Equal("{}", JsonSerializer.Serialize(explicitChoice));
     }
 
     [Fact]

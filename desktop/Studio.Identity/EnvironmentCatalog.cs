@@ -139,6 +139,9 @@ internal sealed class EnvironmentCatalog(string directory)
         var previous = items.Find(e => e.Matches(target));
         if (id != null && (previous?.Id != id || previous.Revision != revision))
             throw Changed();
+        // Keep the cached sign-in paired with the MSAL mode that created it.
+        // Using the other sign-in window once does not replace a saved account.
+        if (signIn == null && previous?.SignIn != null) browser = previous.Browser;
         if (previous != null) items.Remove(previous);
         var changed = previous == null || target != previous.Profile || browser != previous.Browser || signIn != null;
         var saved = new SavedTarget(previous?.Id ?? Guid.NewGuid(), changed ? Guid.NewGuid() : previous!.Revision,

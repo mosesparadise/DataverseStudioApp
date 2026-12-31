@@ -45,6 +45,7 @@ public interface IDesktopIdentity : IDisposable
     bool Remembered { get; }
     string? EnvironmentName { get; }
     string AccessLevel { get; }
+    void MaskDetails();
     void SignOut();
     void Forget();
     Task<LiveAccess> ConnectAsync(nint owner, string method, bool remember, CancellationToken ct);
@@ -155,11 +156,20 @@ public sealed class DesktopIdentity : IDesktopIdentity
     public string? EnvironmentName => profile?.DisplayName ?? profile?.Origin.Host;
     public string AccessLevel => profile?.AccessLevel ?? "Metadata";
 
+    public void MaskDetails()
+    {
+        lock (gate) profile = profile?.WithoutSessionAccess();
+    }
+
     // This is the only self-service write after a connection. The host has already checked
     // scope, expiry and cancellation. No plaintext credential crosses the async commit boundary.
     public void Accept(LiveAccess verified)
     {
-        if (verified.NextProfile is not { } target) return;
+        if (verified.NextProfile is not { } target)
+        {
+            MaskDetails();
+            return;
+        }
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -170,11 +180,11 @@ public sealed class DesktopIdentity : IDesktopIdentity
             {
                 try
                 {
-                    selected = catalog.Save(target, verified.Browser, verified.ProtectedSignIn,
+                    selected = catalog.Save(target.WithoutSessionAccess(), verified.Browser, verified.ProtectedSignIn,
                         verified.SavedId, verified.Revision);
                 }
                 catch (CryptographicException) { throw new InvalidDataException(); }
-                persisted = target;
+                persisted = selected.Profile;
             }
             SetProfile(target, !verified.SaveEnvironment);
             connected = true;
@@ -274,7 +284,8 @@ public sealed class DesktopIdentity : IDesktopIdentity
 
     public Task<LiveAccess> SetupAsync(nint owner, string setupMethod, CancellationToken ct)
     {
-        if (!ConnectionInput.IsSetupMethod(setupMethod)) throw new InvalidOperationException("Choose a sign-in method.");
+        if (setupMethod is not ("discover" or "discoverBrowser") && !ConnectionInput.IsSetupMethod(setupMethod))
+            throw new InvalidOperationException("Choose a sign-in method.");
         return ConnectCoreAsync(owner, null, "connectionString", false, ct, setupMethod);
     }
 
@@ -286,33 +297,53 @@ public sealed class DesktopIdentity : IDesktopIdentity
         RunAsync(async token =>
         {
             var setup = method == "connectionString";
-            var quick = method == "saved";
+            var quick = method is "saved" or "changeAccess";
             if (setup && (ConfigLocked || remember || id != null) ||
                 id != null && (ConfigLocked || id == Guid.Empty || method == "reconnect") ||
                 quick && (id == null || remember))
                 throw new InvalidOperationException("This connection method is not available.");
             IdentityPrompt.RequireOwner(owner);
-            var suggestedClient = setupMethod is "microsoft" or "browser" ? catalog.SuggestPublicClient() : null;
-            using var input = setup
+            var discovering = setupMethod is "discover" or "discoverBrowser";
+            var suggestedClient = discovering || setupMethod is "microsoft" or "browser" ? catalog.SuggestPublicClient() : null;
+            using var discovery = discovering
+                ? await MicrosoftDiscovery.PickAsync(owner, suggestedClient, setupMethod == "discover", token) : null;
+            using var input = setup && !discovering
                 ? await IdentityPrompt.RunAsync(owner, window => ConnectionPrompt.Show(window, token, setupMethod, suggestedClient), token)
                 : null;
             var entry = setup ? null : id is Guid key ? catalog.Get(key) :
                 SelectedEnvironmentId is Guid current ? catalog.Get(current) : null;
             if (id == null && entry != null && entry.Revision != selected?.Revision)
                 throw EnvironmentCatalog.Changed();
-            var target = input != null ? await ResolveAsync(input, token) : entry?.Profile ?? profile;
+            var target = input != null ? await ResolveAsync(input, token) :
+                discovery?.Profile ?? entry?.Profile ?? profile?.WithoutSessionAccess();
             if (target == null) throw new InvalidOperationException("No Dataverse environment is configured.");
-            var selectedMethod = input?.Method ?? (quick ?
-                target.ApplicationId != Guid.Empty ? "reconnect" : entry!.Browser ? "browser" : "microsoft" : method);
+            var selectedMethod = setupMethod switch
+            {
+                "discover" => "microsoft",
+                "discoverBrowser" => "browser",
+                _ when quick && target.ApplicationId != Guid.Empty => "reconnect",
+                _ when quick => entry!.Browser ? "browser" : "microsoft",
+                _ => input?.Method ?? method
+            };
             bool personal = selectedMethod is "microsoft" or "browser";
             if (personal ? target.PublicClientId == Guid.Empty :
                 target.ApplicationId == Guid.Empty || selectedMethod is not ("secret" or "pfx" or "installed" or "reconnect"))
                 throw new InvalidOperationException("This sign-in method is not configured.");
-            var retain = input?.RememberSignIn ?? remember;
+            var retain = discovery?.RememberSignIn ?? input?.RememberSignIn ?? remember;
+            var saveEnvironment = discovery?.RememberEnvironment ?? input?.RememberEnvironment ?? entry != null;
             var credentials = setup || entry != null ? null : saved;
-            if (retain && input?.RememberEnvironment != true && entry == null && (personal || credentials == null) ||
+            if (retain && !saveEnvironment && (personal || credentials == null) ||
                 selectedMethod == "reconnect" && entry?.SignIn == null && credentials?.Exists != true)
                 throw new InvalidOperationException("Save this environment before remembering or reusing credentials.");
+
+            if (method == "changeAccess")
+            {
+                var promptProfile = id == SelectedEnvironmentId && AccessLevel == "Unmasked"
+                    ? entry!.Profile with { AccessLevel = "Unmasked" } : entry!.Profile;
+                var level = await IdentityPrompt.RunAsync(owner,
+                    window => DiscoveryPrompt.ChangeAccess(window, promptProfile, token), token);
+                target = target with { AccessLevel = level };
+            }
 
             using var prompted = personal || input?.Credential != null ? null :
                 await IdentityPrompt.RunAsync(owner, window => IdentityPrompt.Application(
@@ -329,7 +360,10 @@ public sealed class DesktopIdentity : IDesktopIdentity
                     expectedUser = expected;
                     retain = true;
                 }
-                var result = personal
+                var result = discovery != null
+                    ? await MicrosoftDiscovery.AcquireAsync(discovery, owner, selectedMethod == "microsoft",
+                        token, bytes => refreshed = bytes)
+                    : personal
                     ? await MicrosoftSignIn.AcquireAsync(target, owner, selectedMethod == "microsoft", cache,
                         token, bytes => refreshed = bytes)
                     : await ApplicationAsync(target, credential!, token);
@@ -349,13 +383,13 @@ public sealed class DesktopIdentity : IDesktopIdentity
                 {
                     var value = personal ? refreshed : credential?.Value;
                     if (value == null) throw new InvalidOperationException("Microsoft did not provide a reusable sign-in.");
-                    protectedData = SavedSignIn.Protect(target, verified.UserId, value, credential?.Kind);
+                    protectedData = SavedSignIn.Protect(target.WithoutSessionAccess(), verified.UserId, value, credential?.Kind);
                 }
                 var label = personal ? (result.Account?.Username ?? "Microsoft account") : "Application user";
                 return new LiveAccess(verified, result.AccessToken, label, result.ExpiresOn, !personal)
                 {
                     NextProfile = setup || entry != null ? target : null,
-                    SaveEnvironment = input?.RememberEnvironment ?? entry != null,
+                    SaveEnvironment = saveEnvironment,
                     SavedId = entry?.Id, Revision = entry?.Revision, ProtectedSignIn = protectedData,
                     Browser = selectedMethod == "browser"
                 };
@@ -377,7 +411,7 @@ public sealed class DesktopIdentity : IDesktopIdentity
     }
 
     // RetrieveCurrentOrganization and WhoAmI bind both kinds of tokens to the pinned environment
-    // before the metadata probe. No global discovery or reads of other organizations.
+    // before the metadata probe. No reads of unselected organizations.
     internal static async Task<VerifiedEnvironment> VerifyAsync(DataverseClient dataverse, DesktopProfile profile,
         string accessToken, Guid? expectedUser, CancellationToken ct, bool discoverOrganization = false)
     {
@@ -412,11 +446,12 @@ public sealed class DesktopIdentity : IDesktopIdentity
         }
     }
 
-    private async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct)
+    internal async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct,
+        TimeSpan? timeout = null)
     {
         ct.ThrowIfCancellationRequested();
-        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        attempt.CancelAfter(TimeSpan.FromMinutes(5));
+        using var deadline = new CancellationTokenSource(timeout ?? TimeSpan.FromMinutes(5));
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -428,6 +463,11 @@ public sealed class DesktopIdentity : IDesktopIdentity
             var result = await action(attempt.Token);
             attempt.Token.ThrowIfCancellationRequested();
             return result;
+        }
+        catch (Exception ex) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested &&
+            ex is OperationCanceledException or MsalException or HttpRequestException)
+        {
+            throw new TimeoutException("The connection request timed out.");
         }
         catch (MsalClientException ex) when (ex.ErrorCode == MsalError.AuthenticationCanceledError)
         {

@@ -4,6 +4,8 @@
 
 ## Outcome
 
+[011 · Desktop discovery](../011-desktop-discovery/spec.md) updates the default Microsoft sign-in paths and adds trace access changes for saved connections. The guided URL paths below remain available.
+
 A user can choose how to sign in before entering an environment URL. All three Windows apps use the same **Add environment** chooser. The connection string path remains optional. The storage, switching and verification rules in [009](../009-saved-environments/spec.md) still apply.
 
 ## Acceptance criteria

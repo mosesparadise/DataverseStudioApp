@@ -43,6 +43,10 @@ public sealed partial class DesktopSessionTests
         public bool Remembered { get; private set; }
         public string? EnvironmentName => Current?.Name;
         public string AccessLevel => Selected?.AccessLevel ?? level;
+        public void MaskDetails()
+        {
+            if (level == "Unmasked") level = "Detail";
+        }
         public List<SavedEnvironmentInfo> Catalog { get; } = [];
         public DataverseEnvironment? SelectOnRefresh { get; set; }
         public IReadOnlyList<SavedEnvironmentInfo> Environments
@@ -57,8 +61,10 @@ public sealed partial class DesktopSessionTests
         public Guid? SelectedEnvironmentId => Selected?.Id;
         public (Guid Id, string Method, bool Remember)? LastSavedAttempt { get; private set; }
         public string? LastSetupMethod { get; private set; }
+        public Guid SavedCaller { get; set; } = User;
         public TaskCompletionSource? DelayConnect { get; set; }
         public bool FailToConnect { get; set; }
+        public bool Timeout { get; set; }
         public bool FailToSignOut { get; set; }
         public int EndedSessions { get; private set; }
         public int Prompts { get; private set; }
@@ -108,12 +114,13 @@ public sealed partial class DesktopSessionTests
         public async Task<LiveAccess> ConnectSavedAsync(nint owner, Guid id, string method, bool remember, CancellationToken ct)
         {
             LastSavedAttempt = (id, method, remember);
+            if (Timeout) throw new TimeoutException(Marker);
             if (FailToConnect) throw new InvalidOperationException(Marker);
             if (DelayConnect != null) await DelayConnect.Task.WaitAsync(ct);
             var item = Catalog.Single(e => e.Id == id);
             var target = item.Host == Environment.ResourceOrigin.Host ? Environment : Other;
             NextChoice = (target, true);
-            return new(new(target, User, "all"), Marker, "Saved reader", DateTimeOffset.MaxValue, item.Application);
+            return new(new(target, SavedCaller, "all"), Marker, "Saved reader", DateTimeOffset.MaxValue, item.Application);
         }
 
         public Task<LiveAccess> SetupAsync(nint owner, string setupMethod, CancellationToken ct)
@@ -386,6 +393,8 @@ public sealed partial class DesktopSessionTests
     }
 
     [Theory]
+    [InlineData("discover")]
+    [InlineData("discoverBrowser")]
     [InlineData("microsoft")]
     [InlineData("browser")]
     [InlineData("secret")]
@@ -419,19 +428,22 @@ public sealed partial class DesktopSessionTests
     {
         using var f = new Fixture(automation: automation);
         f.Identity.ConfigLocked = !automation;
-        await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect",
-            new { method = "connectionString", setupMethod = "browser", live = true, remember = false }));
+        foreach (var setupMethod in new[] { "browser", "discover", "discoverBrowser" })
+            await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect",
+                new { method = "connectionString", setupMethod, live = true, remember = false }));
         Assert.Equal(0, f.Identity.Prompts);
     }
 
-    [Fact]
-    public async Task SetupPresetCannotTargetAnotherCommandOrSavedConnection()
+    [Theory]
+    [InlineData("microsoft")]
+    [InlineData("discover")]
+    [InlineData("discoverBrowser")]
+    public async Task SetupPresetCannotTargetAnotherCommandOrSavedConnection(string setupMethod)
     {
         using var f = Catalog();
-        const string setupMethod = "microsoft";
         foreach (var method in new[] { "microsoft", "secret", "reconnect", "browser", "installed", "pfx" })
             await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect", new { method, setupMethod, live = true, remember = false }));
-        foreach (var method in new[] { "saved", "connectionString", "browser" })
+        foreach (var method in new[] { "saved", "changeAccess", "connectionString", "browser" })
             await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect",
                 new { method, setupMethod, live = true, remember = false, environmentId = Personal.Id }));
         await Assert.ThrowsAsync<DesktopError>(() => f.Call("forget", new { setupMethod, live = true }));
@@ -459,6 +471,8 @@ public sealed partial class DesktopSessionTests
         };
         var error = await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect", body));
         Assert.DoesNotContain("private-input", error.Message);
+        body["setupMethod"] = "discover";
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("connect", body));
         Assert.Equal(0, f.Identity.Prompts);
         Assert.Empty(f.Api.Requests);
     }
@@ -478,12 +492,119 @@ public sealed partial class DesktopSessionTests
     [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":"microsoft","setupMethod":"browser"}""")]
     [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":"pfx","certificatePath":"private"}""")]
     [InlineData("""{"method":"connectionString","remember":true,"live":true,"setupMethod":"secret"}""")]
+    [InlineData("""{"method":"connectionString","remember":true,"live":true,"setupMethod":"discover"}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":false,"setupMethod":"discoverBrowser"}""")]
+    [InlineData("""{"method":"connectionString","remember":false,"live":true,"setupMethod":"changeAccess"}""")]
+    [InlineData("""{"method":"discover","remember":false,"live":true}""")]
+    [InlineData("""{"method":"discoverBrowser","remember":false,"live":true}""")]
     public async Task MalformedSetupRequestsNeverReachThePrompt(string request)
     {
         using var f = new Fixture();
         using var body = JsonDocument.Parse(request);
         await Assert.ThrowsAsync<DesktopError>(() => f.Session.RunAsync("connect", body.RootElement));
         Assert.Equal(0, f.Identity.Prompts);
+    }
+
+    [Fact]
+    public async Task CancelingAPendingConnectionPreservesTheExistingInvestigationAndAllowsRetry()
+    {
+        using var f = Catalog("Electron");
+        var scope = await f.Connect();
+        var snapshot = await f.Open(scope);
+        f.Identity.DelayConnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = Switch(f, Application.Id, scope);
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("cancelConnect", new { scope }));
+        await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Personal.Id, scope));
+        Assert.False(pending.IsCompleted);
+        await f.Call("cancelConnect");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("available", (await f.Detail(scope, snapshot)).GetProperty("state").GetString());
+        f.Identity.DelayConnect = null;
+        var next = await Switch(f, Application.Id, scope);
+        Assert.NotEqual(scope, next.GetProperty("active").GetGuid());
+    }
+
+    [Fact]
+    public async Task SignInTimeoutGivesRecoveryAdviceWithoutExposingTheUnderlyingException()
+    {
+        using var f = Catalog("Electron");
+        f.Identity.Timeout = true;
+        var error = await Assert.ThrowsAsync<DesktopError>(() => Switch(f, Personal.Id));
+        Assert.Contains("timed out", error.Message);
+        Assert.Contains("browser", error.Message);
+        Assert.DoesNotContain(Marker, error.Message);
+        AssertEmpty(await f.Call("session"));
+    }
+
+    [Theory]
+    [InlineData("WPF")]
+    [InlineData("Avalonia")]
+    [InlineData("Electron")]
+    public async Task UnmaskedTextIsExplicitAndOnlyAvailableOnTheScopedDetailEndpoint(string candidate)
+    {
+        using var f = new Fixture("Unmasked", candidate: candidate);
+        var scope = await f.Connect();
+        var state = await f.Call("session");
+        var capabilities = state.GetProperty("workspaces")[0].GetProperty("capabilities");
+        Assert.True(capabilities.GetProperty("detail").GetBoolean());
+        Assert.True(capabilities.GetProperty("unmasked").GetBoolean());
+        var opened = await f.Call("open", new { scope, correlationId = Correlation, classify = true });
+        Assert.DoesNotContain("Private classification text", opened.GetRawText());
+        Assert.DoesNotContain("reader@example.invalid", opened.GetRawText());
+        Assert.DoesNotContain("private-input", opened.GetRawText());
+        var snapshot = opened.GetProperty("snapshotId").GetGuid();
+        await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot, "secureconfiguration"));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot, row: User));
+        var message = await f.Detail(scope, snapshot);
+        var exception = await f.Detail(scope, snapshot, "exceptiondetails");
+        Assert.True(message.GetProperty("unmasked").GetBoolean());
+        Assert.True(exception.GetProperty("unmasked").GetBoolean());
+        Assert.Equal("Started for reader@example.invalid", message.GetProperty("text").GetString());
+        Assert.Equal("Invalid operation\nPassword=private-input", exception.GetProperty("text").GetString());
+        var link = (await f.Call("share", new { scope, traceId = Child })).GetString();
+        Assert.DoesNotContain("private-input", link);
+        Assert.DoesNotContain("unmasked", link, StringComparison.OrdinalIgnoreCase);
+        await f.Call("resolve", new { link });
+        var reopened = await f.Call("confirm");
+        Assert.False(reopened.GetProperty("workspaces")[0].GetProperty("capabilities").GetProperty("unmasked").GetBoolean());
+        await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot));
+    }
+
+    [Fact]
+    public async Task MaskNowCancelsAnOutstandingOriginalAndRequiresANewSelection()
+    {
+        using var f = new Fixture("Unmasked");
+        var scope = await f.Connect();
+        var snapshot = await f.Open(scope);
+        f.Api.DelayDetail = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = f.Detail(scope, snapshot);
+        await f.Api.DetailStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("maskDetails", new { scope = Guid.NewGuid() }));
+        var result = await f.Call("maskDetails", new { scope });
+        var next = result.GetProperty("active").GetGuid();
+        Assert.NotEqual(scope, next);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Detail(scope, snapshot));
+        f.Api.DelayDetail = null;
+        var fresh = await f.Open(next);
+        var message = await f.Detail(next, fresh);
+        Assert.False(message.GetProperty("unmasked").GetBoolean());
+        Assert.Equal("Started for [redacted]", message.GetProperty("text").GetString());
+        Assert.Equal(1, f.Identity.Prompts);
+    }
+
+    [Fact]
+    public async Task ManagedSessionsAndRendererFlagsCannotRequestOriginals()
+    {
+        using var f = new Fixture("Unmasked");
+        f.Identity.ConfigLocked = true;
+        var scope = await f.Connect();
+        var snapshotId = await f.Open(scope);
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("detail",
+            new { scope, snapshotId, traceId = Child, field = "messageblock", unmasked = true }));
+        await Assert.ThrowsAsync<DesktopError>(() => f.Call("unmaskDetails", new { scope }));
+        Assert.False(f.Api.DetailStarted.Task.IsCompleted);
+        Assert.Equal("Started for [redacted]", (await f.Detail(scope, snapshotId)).GetProperty("text").GetString());
     }
 
     [Fact]

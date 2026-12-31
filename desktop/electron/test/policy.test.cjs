@@ -96,19 +96,45 @@ test('only open the native setup dialog and never pass a connection string throu
 
 test('a sign-in preset only opens a new native setup dialog', () => {
     const setup = {method: 'connectionString', live: true, remember: false}
-    for (const setupMethod of ['microsoft', 'browser', 'secret', 'installed', 'pfx']) {
+    for (const setupMethod of ['discover', 'discoverBrowser', 'microsoft', 'browser', 'secret', 'installed', 'pfx']) {
         const request = {...setup, setupMethod}
         assert.deepEqual(JSON.parse(send('connect', request)).body, request)
         assert.ok(send('connect', {...request, scope}))
         assert.equal(send('connect', request, true), undefined)
         for (const extra of [{method: setupMethod}, {method: 'saved', environmentId: scope}, {method: 'reconnect'},
-            {environmentId: scope}, {remember: true}, {live: false}, {url: 'private'}, {clientSecret: 'private'}])
+            {method: 'changeAccess', environmentId: scope}, {environmentId: scope}, {remember: true}, {live: false},
+            {url: 'private'}, {clientSecret: 'private'}, {accessLevel: 'Detail'}, {tenantId: scope}, {token: 'private'}])
             assert.equal(send('connect', {...request, ...extra}), undefined)
         assert.equal(send('forget', {setupMethod, live: true}), undefined)
         assert.equal(send('removeEnvironment', {setupMethod}), undefined)
     }
-    for (const setupMethod of [null, 5, true, '', 'saved', 'reconnect', 'connectionString', 'private', ['secret']])
+    for (const setupMethod of [null, 5, true, '', 'saved', 'changeAccess', 'reconnect', 'connectionString', 'private', ['secret']])
         assert.equal(send('connect', {...setup, setupMethod}), undefined)
+    for (const method of ['discover', 'discoverBrowser'])
+        assert.equal(send('connect', {...setup, method}), undefined)
+})
+
+test('trace access changes only open a native dialog for a saved environment', () => {
+    const change = {method: 'changeAccess', live: true, remember: false}
+    assert.equal(send('connect', change), undefined)
+    const request = {...change, environmentId: traceId}
+    assert.deepEqual(JSON.parse(send('connect', request)).body, request)
+    assert.deepEqual(JSON.parse(send('connect', {...request, scope})).body, {...request, scope})
+    assert.equal(send('connect', request, true), undefined)
+    for (const extra of [{remember: true}, {live: false}, {environmentId: 'invalid'}, {scope: null},
+        {setupMethod: 'discover'}, {accessLevel: 'Detail'}, {url: 'private'}, {token: 'private'}])
+        assert.equal(send('connect', {...request, ...extra}), undefined)
+})
+
+test('connection cancellation takes no target and masking can only downgrade a specific workspace', () => {
+    assert.ok(send('cancelConnect'))
+    assert.equal(send('cancelConnect', {scope}), undefined)
+    assert.equal(send('cancelConnect', {}, true), undefined)
+    assert.ok(send('maskDetails', {scope}))
+    assert.equal(send('maskDetails'), undefined)
+    assert.equal(send('maskDetails', {scope, unmasked: true}), undefined)
+    assert.equal(send('unmaskDetails', {scope}), undefined)
+    assert.equal(send('detail', {scope, traceId, snapshotId: scope, field: 'messageblock', unmasked: true}), undefined)
 })
 
 test('trace requests remain bounded and scoped', () => {

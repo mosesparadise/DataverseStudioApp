@@ -66,7 +66,7 @@ export type Investigation = {
         syncCoveredMs: number | null; exceptionCount: number | null; classifiedCount: number
     };
 };
-export type Detail = { state: 'available' | 'emptyOrRestricted' | 'clipped'; text: string | null };
+export type Detail = { state: 'available' | 'emptyOrRestricted' | 'clipped'; text: string | null; unmasked?: boolean };
 export type TraceApi = <T>(path: 'search' | 'open' | 'detail', body: object, signal: AbortSignal) => Promise<T>;
 export type Intent = 'open' | 'reconnect' | 'switch';
 export type Page =
