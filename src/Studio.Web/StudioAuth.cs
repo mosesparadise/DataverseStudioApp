@@ -21,20 +21,20 @@ internal sealed record StudioSettings(string Origin, Registration? Owner, Regist
         var origin = new Uri(config["Studio:Origin"]!, UriKind.Absolute);
         if (origin.Scheme != "https" || origin.UserInfo != "" || origin.AbsolutePath != "/" ||
             origin.Fragment != "" || origin.Query != "") throw new InvalidOperationException("Invalid Studio origin.");
-        return new(origin.GetLeftPart(UriPartial.Authority), LoadClient("Owner", "/signin-studio"),
-            LoadClient("Connector", "/signin-connector"));
+        return new(origin.GetLeftPart(UriPartial.Authority), LoadClient(config, "Owner", "/signin-studio"),
+            LoadClient(config, "Connector", "/signin-connector"));
+    }
 
-        Registration? LoadClient(string role, string callback)
-        {
-            var thumb = config[$"Studio:{role}:Thumbprint"];
-            if (!Guid.TryParse(config[$"Studio:{role}:ClientId"], out var id) || id == Guid.Empty ||
-                string.IsNullOrEmpty(thumb) || thumb.Length != 40 || !thumb.All(Uri.IsHexDigit)) return null;
-            using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
-            store.Open(OpenFlags.ReadOnly);
-            var certificate = store.Certificates.Find(X509FindType.FindByThumbprint, thumb, false)
-                .FirstOrDefault(cert => cert.HasPrivateKey && cert.NotAfter > DateTime.Now && cert.NotBefore <= DateTime.Now);
-            return certificate == null ? null : new(id, certificate, callback);
-        }
+    internal static Registration? LoadClient(IConfiguration config, string role, string callback)
+    {
+        var thumb = config[$"Studio:{role}:Thumbprint"];
+        if (!Guid.TryParse(config[$"Studio:{role}:ClientId"], out var id) || id == Guid.Empty ||
+            string.IsNullOrEmpty(thumb) || thumb.Length != 40 || !thumb.All(Uri.IsHexDigit)) return null;
+        using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadOnly);
+        var certificate = store.Certificates.Find(X509FindType.FindByThumbprint, thumb, false)
+            .FirstOrDefault(cert => cert.HasPrivateKey && cert.NotAfter > DateTime.Now && cert.NotBefore <= DateTime.Now);
+        return certificate == null ? null : new(id, certificate, callback);
     }
 }
 

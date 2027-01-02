@@ -1,0 +1,59 @@
+.audit-admin fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+.audit-admin fieldset, .audit-admin form { display: grid; gap: 16px }
+.audit-admin .live-box { display: flex; flex-direction: column; gap: 14px; align-items: stretch; margin-top: 0 }
+.audit-admin .live-box h2, .audit-admin .live-box p { margin: 0 }
+.audit-admin .live-box h3 {
+    margin: 5px 0 0;
+    padding-top: 15px;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+}
+.audit-admin .live-input { font-size: 12px }
+.audit-admin .live-input textarea {
+    resize: vertical;
+    padding: 12px;
+    background: var(--surface-alt);
+    color: var(--strong);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font: 13px/1.6 var(--mono);
+    width: 100%;
+    min-height: 84px;
+}
+.audit-admin .live-notice { margin: 0 0 14px }
+.audit-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+.audit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px }
+.audit-bar, .audit-actions, .audit-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 9px }
+.audit-checks { column-gap: 18px }
+.audit-bar { justify-content: space-between; padding: 12px 16px; color: var(--secondary) }
+.audit-actions button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+.audit-grant {
+    display: grid;
+    justify-items: start;
+    gap: 5px;
+    overflow-wrap: anywhere;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+.audit-grant small { font-size: 12px; color: var(--secondary) }
+.audit-changes { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 10px }
+.audit-changes td, .audit-changes th {
+    text-align: left;
+    padding: 9px;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+.audit-changes th { background: var(--surface-alt); color: var(--secondary) }
+.audit-changes strong { color: var(--accent) }
+@media (max-width: 1090px) {
+    .audit-columns { grid-template-columns: minmax(0, 1fr) }
+}

@@ -386,4 +386,7 @@ desktop/**/identity/*.bin
 desktop/**/OAuth-test.txt
 desktop/**/public-client-id.txt
 desktop/**/environment-url.txt
+desktop/**/audit/*.bin*
+audit.checkpoint*
+audit.db-*
 *.p12

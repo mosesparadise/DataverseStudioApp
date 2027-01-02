@@ -93,7 +93,7 @@ export function Environments({s, busy, action, manage, explore, administer}: {
                         </button>
                         <div className="env-open-row"><Btn kind={active ? 'primary' : 'secondary'} icon="arrow"
                                                            disabled={busy}
-                                                           onClick={active ? explore : () => manage(c)}>{active ? 'Open Trace Explorer' : 'Open environment'}</Btn>
+                                                           onClick={active ? explore : () => manage(c)}>{active ? c.traceAccess === false ? 'Audit administration' : 'Open Trace Explorer' : 'Open environment'}</Btn>
                             <Tool icon="refresh" label={'Reconnect to ' + c.name} disabled={busy}
                                   onClick={() => manage(c, 'reconnect')}/></div>
                     </article>;
@@ -168,6 +168,7 @@ const forget = flow?.intent === 'forget', intent = flow?.intent && flow.intent !
                 {' '}Check the identity and organization before continuing.</Notice>}
             {pending.shared ? <p>Save the verified credential for shared use. Your current workspace will stay open.
                 Return to Manage access to review assignments.</p> :
+                card.traceAccess === false ? <p>This account can manage audit policy. Trace Explorer is unavailable.</p> :
                 switching ? <p>Switch only starts with an empty investigation. {correlation &&
                     <>Switch and reopen requests correlation <code>{correlation}</code> again.
                         Studio discards the previous results, filters and diagnostic text.</>}</p> :

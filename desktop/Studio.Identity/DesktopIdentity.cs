@@ -425,10 +425,29 @@ public sealed class DesktopIdentity : IDesktopIdentity
         if (discoverOrganization && profile.OrganizationId == Guid.Empty && identity.Environment.OrganizationId != Guid.Empty)
             profile = profile with { OrganizationId = identity.Environment.OrganizationId };
         profile.Check(identity, expectedUser);
-        var verified = await dataverse.VerifyAsync(identity.Environment, accessToken, false, ct);
+        // An enrolled organization may forbid even the one-row local audit probe.
+        // The managed API will independently check the human and its Dataverse caller.
+        using var route = AuditEnabled ? AuditRegistration(identity.Environment) : null;
+        VerifiedEnvironment verified;
+        try
+        {
+            verified = AuditEnabled && route == null
+                ? await dataverse.VerifyDesktopAsync(identity.Environment, accessToken, false, ct)
+                : await dataverse.VerifyAsync(identity.Environment, accessToken, false, ct);
+        }
+        catch (DataverseException ex) when (route != null && ex.StatusCode == 403 && ex.Code == "forbidden")
+        {
+            verified = identity with { TraceAccess = false };
+        }
         profile.Check(verified, identity.UserId);
         return verified;
     }
+
+    public static bool AuditEnabled => Environment.GetEnvironmentVariable("DATAVERSE_STUDIO_AUDIT") == "1";
+
+    public static Microsoft.Win32.RegistryKey? AuditRegistration(DataverseEnvironment env) =>
+        Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            $@"SOFTWARE\DataverseStudio\Audit\{env.TenantId:D}\{env.OrganizationId:D}");
 
     internal static async Task<AuthenticationResult> ApplicationAsync(DesktopProfile target, DesktopCredential credential,
         CancellationToken ct)

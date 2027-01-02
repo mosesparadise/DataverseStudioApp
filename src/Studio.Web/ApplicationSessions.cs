@@ -132,6 +132,7 @@ internal sealed partial class StudioSessions
         return Summary(active.Hint) with
         {
             Capture = active.Verified.Capture, Scope = active.Handle,
+            TraceAccess = active.Verified.TraceAccess,
             Capabilities = Effective(target, active.Application), CorrelationId = ids is [Guid id] ? id : null
         };
     }
@@ -168,7 +169,7 @@ internal sealed partial class StudioSessions
             flow.TenantId, account = account.Name,
             choices = flow.Choices.Select(c => Card.For(c.Key, c.Value, account)).ToArray(),
             verified = flow.Receipt is { } r ? Card.For(r.Id, r.Verified.Environment, account,
-                r.Verified.Capture, capabilities: Grants(r.Verified.Environment)) : null
+                r.Verified.Capture, capabilities: Grants(r.Verified.Environment)) with { TraceAccess = r.Verified.TraceAccess } : null
         };
     }
 

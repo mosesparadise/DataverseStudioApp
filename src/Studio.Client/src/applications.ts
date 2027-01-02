@@ -7,7 +7,7 @@ export const methodNames: Record<Method, string> = {
 export const credentialNames: Record<CredentialKind, string> = {
     secret: 'Client secret', pfx: 'PFX certificate', installed: 'Installed certificate', vault: 'Azure Key Vault'
 };
-export const access = (card: Card) => !card.capabilities ? 'Unconfirmed' :
+export const access = (card: Card) => card.traceAccess === false ? 'Audit administration only' : !card.capabilities ? 'Unconfirmed' :
     card.capabilities.detail ? 'Detail (masked)' : card.capabilities.classify ? 'Classify' : 'Metadata only';
 
 export function sameTarget(a: Target, b: Target) {

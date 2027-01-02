@@ -1,10 +1,12 @@
-# Dataverse Studio | Plug-in Trace Explorer
+# Dataverse Studio | Trace Explorer and Audit Explorer
 
 **[Developer guide · Build, test and run Studio](docs/Developer-Guide.md)**
 
 Start from a clean checkout, verify the app without a Dataverse account, run focused tests and check a published package.
 
 ## Windows desktop apps
+
+**[Audit Explorer preview](docs/Audit-Explorer.md)** adds record and environment audit history, transactions, evidence comparisons and masked reports to all three Windows apps. It is disabled by default. See the [SDD delivery register](specs/Audit-Explorer.md) and [optional administration portal](docs/Audit-Administration.md).
 
 [Build, configure and run the desktop apps](desktop/README.md) · [Live desktop specification](specs/007-live-desktop/spec.md) · [Original Windows comparison](specs/006-desktop-host-comparison/results.md)
 

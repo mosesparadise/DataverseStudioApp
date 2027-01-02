@@ -83,6 +83,12 @@ internal sealed partial class DesktopSession
                 };
             }
         }
+        catch (DataverseException e) when (tab.AuditEnabled && e.StatusCode == 403 &&
+            e.Code is not ("organization_mismatch" or "user_mismatch"))
+        {
+            lock (gate) { tab.Snapshot = null; tab.Revision++; }
+            throw new DesktopError("Trace access was denied. Other permitted tools are still available.");
+        }
         catch (DataverseException e) when (
             (e.StatusCode is 401 or 403 || e.Code is "organization_mismatch" or "user_mismatch"))
         {

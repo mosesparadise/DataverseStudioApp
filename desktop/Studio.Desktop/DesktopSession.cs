@@ -24,13 +24,18 @@ internal sealed partial class DesktopSession : IDisposable
     private readonly CancellationTokenSource closing = new();
     private int generation;
     private bool disposed;
+    internal bool AuditEnabled { get; init; } = DesktopIdentity.AuditEnabled;
+    internal string? AuditDirectory { get; init; }
     internal nint Owner { get; set; }
     public event Action? Changed;
 
     internal DesktopSession(string candidate, string folder, string mode, bool localTest = false,
         string? sharedDirectory = null) : this(candidate,
         mode.Length > 0 ? DesktopIdentity.Offline(folder) : new DesktopIdentity(folder, localTest, sharedDirectory),
-        new HttpClient(DataverseTransport.CreateHandler()) { Timeout = TimeSpan.FromSeconds(40) }, mode.Length > 0) { }
+        new HttpClient(DataverseTransport.CreateHandler()) { Timeout = TimeSpan.FromSeconds(40) }, mode.Length > 0)
+    {
+        AuditDirectory = Path.Combine(sharedDirectory ?? folder, "audit");
+    }
 
     internal DesktopSession(string candidate, IDesktopIdentity identity, HttpClient http, bool automation = false)
     {
@@ -96,6 +101,7 @@ internal sealed partial class DesktopSession : IDisposable
             if (body.ValueKind != JsonValueKind.Object || action != "connect" && body.TryGetProperty("setupMethod", out _) ||
                 body.TryGetProperty("unmasked", out _) || body.TryGetProperty("accessLevel", out _))
                 throw new DesktopError("Invalid request.");
+            if (action == "audit" && !automation && AuditEnabled) return AuditAsync(Find(body), body);
             if (action is "search" or "open" or "detail") return TraceAsync(Find(body), action, body);
             if (action is "connect" or "removeEnvironment" or "forget")
             {
@@ -230,7 +236,7 @@ internal sealed partial class DesktopSession : IDisposable
     {
         Clear();
         identity.MaskDetails();
-        active = new DesktopWorkspace(lease, identity.AccessLevel);
+        active = new DesktopWorkspace(lease, identity.AccessLevel) { AuditEnabled = AuditEnabled };
         return State(reopen);
     }
 
@@ -349,7 +355,7 @@ internal sealed partial class DesktopSession : IDisposable
             { throw new DesktopError("Studio could not save or switch environments. Refresh the list and check Windows storage access."); }
             Clear(keepWaitingLink: true);
             if (identity.ConfigLocked) identity.MaskDetails();
-            active = new DesktopWorkspace(verified, identity.AccessLevel);
+            active = new DesktopWorkspace(verified, identity.AccessLevel) { AuditEnabled = AuditEnabled };
             if (waiting is { } request && request.Target == Reference(active))
             {
                 waiting = null;

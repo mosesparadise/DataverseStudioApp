@@ -723,3 +723,68 @@ The future Azure Monitor adapter requires a separately authorized resource and a
 Validate [plug-in dependency telemetry](https://learn.microsoft.com/en-us/power-platform/admin/telemetry-events-dataverse) against a controlled request. Where populated, confirm that [the correlation dimension](https://learn.microsoft.com/en-us/dynamics365/guidance/resources/cs-dataverse-appinsights#most-failed-plugins-query) agrees with the native correlation. Associate a matched group with the telemetry operation. Use recorded parent and span IDs only inside their verified telemetry graph. Do not equate a telemetry operation ID, job ID and trace request ID. Keep external rows out of native counts.
 
 For controlled plug-ins, an optional [ILogger integration](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/application-insights-ilogger) can add versioned invocation and parent identifiers when a tested propagation mechanism exists. Reject duplicate endpoints, cycles, self-links and unverifiable cross-environment references. Never bridge correlations from timing alone.
+
+## Audit Explorer
+
+This module follows the approved desktop-first host decision. Existing web Trace Explorer remains supported. Administration uses Studio.Web. The investigation workspace uses the desktop React bridge, with a host-owned scope, independently authorized trace reads and protected settings. All processing must respect the active environment and route.
+
+[Feature and dependency register](../specs/Audit-Explorer.md) · [Qualification gates](Audit-Verification.md)
+
+The following contracts describe the target design. Implementation and qualification status are tracked separately in the feature register.
+
+### Connection and data flow
+
+**Module boundaries.** `Studio.Dataverse` handles authorized requests, transport and typed parsing. The shared `Studio.Audit` library handles evidence, privacy decisions, reconstruction and report projections. The .NET desktop host or managed API runs those rules. The shared React interface receives display-safe models. Keep platform-specific code to identity, native dialogs, activation and the application bridge.
+
+**Scope.** Bind operations to verified tenant, organization, human operator where applicable, Dataverse caller, method, session generation, tool, policy revision and processing route. Treat host-issued investigation, cursor and item handles as temporary. Recheck before dispatch and before delivering results. Switching any bound subject invalidates prior handles.
+
+**Desktop operations.** Introduce explicit operations for start, next batch, pause, resume, cancel, inspect, compare, reveal, mask, pin and export. Extend `desktop/ui/host.ts`, `desktop/Studio.Desktop/DesktopSession.cs`, `desktop/WebViewBridge.cs` and Electron `main.cjs`, `preload.cjs` and `policy.cjs` together. Validate allowed fields, sender, size, ownership, state and cancellation. Never accept a raw query, token, arbitrary URL, file destination or authority override from the renderer.
+
+**Search request.** Include a verified scope handle, validated target, fixed UTC interval, permitted filters and budget. Parse pasted URLs locally and accept only a matching verified environment, supported table and ID. Resolve metadata and record access with the active connection. Leave other environments disconnected. Prevent direct launches and imported links from bypassing review.
+
+**Search response.** Return a search ID, generation, sanitized event summaries, match count, checked, unavailable and pending counts, dates covered, continuation availability and explicit limitations. Keep paging URLs or cookies inside the authorized reader. A completed scan can still have gaps. Never return a hidden-value match count.
+
+**Supported sources.** Page the audit table for event summaries and call the bound `RetrieveAuditDetails` function for each inspected event. The Web API history collection functions can omit the audit row, so history and field search use this same per-ID path to preserve evidence attribution. Never join by position. Fetch the current record separately with the permitted projection. Handle non-field detail types explicitly. Do not parse ChangeData or infer field changes from AttributeMask. [Microsoft audit retrieval](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/auditing/retrieve-audit-data) · [Audit table and transaction identifier](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/audit#transactionid)
+
+**Permission outcomes.** Distinguish access to audit summaries, record history and detail, table metadata, current records and plug-in traces. Handle actual denials per operation. Studio policy can restrict an allowed read further. A 403 on one tool preserves unrelated permitted work. A caller or tenant mismatch invalidates the whole affected connection.
+
+**Evidence objects.** Keep event ID, source organization, table, record, UTC timestamp, action, actor, calling user and optional transaction ID separate. For each field store its permitted typed observations, source event, side of change, confidence, completeness and access state. Preserve the distinction between an explicit clear, an omitted value and truncated text. Store references to evidence supporting each inference.
+
+**Correlation.** A transaction is established by a nonempty recorded transaction ID within the same environment. A relationship needs a named source and observation time. A trace suggestion lists matching facts and uncertainties. Never equate an audit transaction ID with a trace correlation ID. Identical timestamps may support presentation order but cannot prove execution order.
+
+### Repeatable investigations
+
+The [investigation regression contract](../specs/032-audit-live-regressions/spec.md) applies to all desktop hosts.
+
+- Preserve each unchanged UTC endpoint verbatim through the millisecond editor. Validate intervals in 100 ns ticks. Request the inclusive lower bound and exclusive upper bound and reject rows outside them.
+- Classify action 102 before applying record operations. Keep the table setting in general timelines and reports. Exclude it from record-field scans and trace suggestions. Count actual record detail denials as gaps.
+- Capture the comparison plan, event references and filter choices on explicit pin. Persist the plan without field values. Reauthorize on reopen, recompute over available pins and label the evidence scope. A missing legacy Changed only flag defaults to false. Reject stale evidence after a changed or denied read.
+- Protect the desktop shell during entry, rechecks and exit. Restore it only after confirmation. Withheld record identifiers prevent a distinct count. Keep the event count and label the record count hidden.
+
+### Temporary event disclosure
+
+The [event reveal contract](../specs/033-audit-event-reveal/spec.md) extends the audit command with `revealAll`. Only the scope, search ID and selected event ID identify the target. The host determines eligible masked fields and obtains native consent under the effective policy. A fresh detail read and metadata check produce a temporary inspector projection. The protected cache remains the source for all other views. Cancel the request on a masking transition and discard any delayed response. The Electron bridge validates the event command before forwarding it to the same host implementation.
+
+### Enterprise service and policy
+
+**Human and application access.** Give the service a dedicated API audience. Validate issuer, tenant, audience, subject and delegated scope. Recheck operator grants independently of Dataverse roles. Use the verified target tenant for delegated guest reads. For assigned applications use the service-managed credential and authorized organization. Deny an unsupported local credential on a service-only route. [Microsoft claims validation](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation) · [Guest delegation](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/web-apps-apis/on-behalf-of-flow)
+
+**Policy lifecycle.** Identify an enrolled environment by tenant and organization, independent of its display name or entry method. Bind an invitation to the intended organization and person. Verify an IT-managed configuration before use. A delegated manager can tighten rules immediately. Any reduction requires a System Administrator’s approval against the current version. Invalidate mismatched bulk edits and record the reason and actor without field values.
+
+**Policy order.** Enforce the route first, then Dataverse permissions and available data, central classification and reveal ceilings, stronger user settings, temporary Privacy mode and purpose-specific restrictions. Apply the strongest applicable protection. A permitted screen reveal does not authorize searching hidden values, disclosure through a lookup label, persistence or export.
+
+**Operations.** Keep enrollment, policy, case, invitation, archive and deletion duties behind separate permissions. A manager of an existing application receives no implicit audit-policy or case grant. Policy management needs schema identifiers and review history. Keep investigation content out of the administration portal.
+
+### Storage, compatibility and recovery
+
+**Storage proposal.** Use a separate protected local store owned by the desktop host. Partition settings and cases by local user, operator, target tenant, organization and applicable identity. Protect payloads and keys using the existing supported OS protection boundary. Fail safely when protection is unavailable. Do not put audit cases in the credential store, browser storage or renderer logs.
+
+**Enterprise schema.** Add isolated records for enrolment, scoped grants, policy versions, proposals and approvals, cases, evidence references, annotations, snapshots, recipient grants, expiry and deletion. Include tenant and organization in every authorization lookup. Use a durable transactional store with version checks and a cleanup worker. Prove restore, concurrent access and capacity before choosing a production topology.
+
+**Upgrade sequence.** First add optional schema and version negotiation. Test reads of old cards and new records by compatible versions. Deploy readers before writers. Enable the portal and policy checks before enrolling clients. Reject a managed client that cannot enforce the minimum policy version. Old standalone trace clients retain their existing behavior.
+
+**Idempotency.** Use one operation ID scoped to the person, tenant, organization and action. A retry with the same authorized payload returns its existing outcome. Reject changed payloads and stale revisions. After a lost acknowledgment, read the result before retrying a save, grant, invitation, approval or deletion. Preserve deletion markers through backup recovery.
+
+**Retention.** Default live references to until deleted, masked copies to seven days from capture and shared annotations to 30 days from creation. Never reset deadlines on access, edit or share. Display the impact of early deletion on local and shared copies. Recheck access and expiry while open, on resume and before sharing. Deny expired access before deferred cleanup. Reapply stricter masking without recreating omitted values.
+
+**Rollback boundary.** Disable new writers, routes and collaboration independently. Preserve policies, revocations, key access needed for deletion, expiry and reconciliation. Never revert a service-only environment to direct reads. Restore only a compatible store after replaying deletions. A downloaded report remains outside Studio’s recall capability.

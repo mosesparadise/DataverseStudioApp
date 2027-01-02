@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Studio.Identity/Studio.Identity.csproj" />
+    <ProjectReference Include="../../src/Studio.Audit/Studio.Audit.csproj" />
     <ProjectReference Include="../../src/Studio.Dataverse/Studio.Dataverse.csproj" />
     <ProjectReference Include="../../src/Studio.Correlation/Studio.Correlation.csproj" />
     <InternalsVisibleTo Include="Studio.Desktop.Tests" />

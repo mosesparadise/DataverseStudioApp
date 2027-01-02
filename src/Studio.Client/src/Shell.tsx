@@ -7,7 +7,7 @@ import {Icon, Logo, type SymbolName} from './Icon';
 import {capture, environmentKind, type Manage, type ActionState} from './Environments';
 
 type Theme = { dark: boolean; toggle: () => void };
-const navigation: [Page, SymbolName][] = [
+const pages: [Page, SymbolName][] = [
     ['Overview', 'grid'], ['Trace Explorer', 'activity'], ['Analytics', 'chart'], ['Compare', 'layers'],
     ['Investigations', 'bookmark'], ['Saved views', 'folder'], ['Environments', 'database'], ['Settings', 'settings']
 ];
@@ -76,7 +76,10 @@ export function Shell({s, page, go, manage, remove, children, dark, toggle, busy
     const active = s.active, owner = s.owner?.name || 'Studio';
     const env = active?.name || 'Choose environment';
     const personal = (s.applications?.personal ?? s.applications?.options ?? []).filter(o => !o.shared);
-    const allowed = (p: Page) => Boolean(active) || p === 'Settings' || p === 'Environments';
+    const navigation = pages.slice();
+    if (s.auditEnabled && active?.method === 'microsoft') navigation.splice(7, 0, ['Audit administration', 'shield']);
+    const allowed = (p: Page) => !!active && (active.traceAccess !== false || p === 'Audit administration') ||
+        p === 'Settings' || p === 'Environments';
 
     function visit(p: Page) {
         menu(false);
@@ -130,7 +133,7 @@ export function Shell({s, page, go, manage, remove, children, dark, toggle, busy
             <div className="nav-caption">OBSERVABILITY</div>
             <nav>{navigation.slice(0, 4).map(nav)}</nav>
             <div className="nav-caption workspace-caption">WORKSPACE</div>
-            <nav>{navigation.slice(4, 7).map(nav)}</nav>
+            <nav>{navigation.slice(4, -1).map(nav)}</nav>
             <div className="sidebar-bottom">
                 <div className="local-notice"><span className="local-notice-icon"><Icon name="shield"/></span>
                     <strong>Read-only access</strong><p>{active ? access(active) + ' · ' + methodNames[active.method ?? 'microsoft'] :

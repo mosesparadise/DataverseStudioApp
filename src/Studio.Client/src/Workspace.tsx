@@ -289,7 +289,7 @@ export function Workspace({active, page, go, api, autoLoad, reopen, initialTrace
         }]);
     }
 
-    if (page === 'Settings' || page === 'Environments') return null;
+    if (page === 'Settings' || page === 'Environments' || page === 'Audit administration') return null;
     if (page === 'Overview' || page === 'Analytics') return <Reports analytics={page === 'Analytics'} rows={rows}
                                                                      explore={investigate} scope={scope}/>;
     if (page === 'Compare') return <Compare key={data?.snapshotId} base={data} rows={rows} api={api}

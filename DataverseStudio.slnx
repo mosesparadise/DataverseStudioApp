@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Studio.Audit/Studio.Audit.csproj" />
     <Project Path="src/Studio.Correlation/Studio.Correlation.csproj" />
     <Project Path="src/Studio.Dataverse/Studio.Dataverse.csproj" />
     <Project Path="src/Studio.Web/Studio.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Studio.Audit.Tests/Studio.Audit.Tests.csproj" />
     <Project Path="tests/Studio.Correlation.Tests/Studio.Correlation.Tests.csproj" />
     <Project Path="tests/Studio.Dataverse.Tests/Studio.Dataverse.Tests.csproj" />
     <Project Path="tests/Studio.Web.Tests/Studio.Web.Tests.csproj" />

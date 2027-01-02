@@ -125,6 +125,10 @@ body .modal.live-dialog { max-width: calc(95vw / var(--scale)); max-height: calc
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0
 }
 .d-tabs { gap: 3px; align-self: stretch; overflow-x: auto }
+.d-tabs > span {
+    display: inline-flex; align-items: center; gap: 8px; padding-inline: 12px;
+    color: var(--secondary); font-size: 13px; font-weight: 600
+}
 .d-tabs button {
     position: relative; align-self: stretch; text-align: left; padding: 8px 13px; color: var(--secondary);
     outline-offset: -3px; min-width: 98px; font-size: 13px; font-weight: 600

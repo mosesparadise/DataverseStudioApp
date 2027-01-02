@@ -1,4 +1,5 @@
 import type {Workspace} from '../../src/Studio.Client/src/contracts'
+import type {AuditRequest, AuditState} from '../../src/Studio.Client/src/audit/contracts'
 
 type SignInMethod = 'microsoft' | 'browser' | 'pfx' | 'installed' | 'secret'
 export type Connection = SignInMethod | 'reconnect' | 'connectionString' | 'saved' | 'changeAccess'
@@ -15,7 +16,7 @@ export type SavedEnvironment = {
 }
 export type DesktopWorkspace = Workspace & {
     live: true
-    capabilities: Workspace['capabilities'] & {unmasked?: boolean}
+    capabilities: Workspace['capabilities'] & {unmasked?: boolean; trace?: boolean; audit?: boolean}
 }
 export type DesktopState = {
     candidate: 'WPF' | 'Avalonia' | 'Electron'
@@ -53,6 +54,7 @@ export type Commands = {
 }
 export type Commit = <K extends keyof Commands>(action: K, body: Commands[K]) => Promise<DesktopState>
 type Actions = Commands & {
+    audit: AuditRequest & {scope: string}
     cancelConnect: {}
     search: object
     open: object
@@ -60,6 +62,9 @@ type Actions = Commands & {
     share: {scope: string; traceId: string}
     ready: {}
     finish: {checks: string[]; error?: string}
+}
+export function audit(scope: string, request: AuditRequest, signal?: AbortSignal) {
+    return invoke<AuditState>('audit', {...request, scope}, signal)
 }
 type HostEvent = {event: 'link'; link: string} | {event: 'refresh'}
 type Reply = {id: number; result?: unknown; error?: string}
@@ -90,7 +95,7 @@ export function invoke<T>(action: keyof Actions, body: object = {}, signal?: Abo
         const abort = () => fail('Request cancelled.')
         // The native sign-in deadline is five minutes. Allow time for IPC and the catalog write.
         const timer = window.setTimeout(() => fail('The desktop app did not respond. Try again.'),
-            action === 'connect' ? 330000 : 45000)
+            action === 'connect' || action === 'audit' ? 330000 : 45000)
         function clean() {
             window.clearTimeout(timer)
             pending.delete(id)

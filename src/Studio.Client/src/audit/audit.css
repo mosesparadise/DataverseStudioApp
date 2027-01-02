@@ -1,0 +1,195 @@
+/* Audit Explorer shares the Studio palette and desktop zoom container. */
+.ae {
+    display: grid;
+    gap: 13px;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    font-size: 13px;
+    container-name: audit;
+    container-type: inline-size;
+}
+.ae :where(h1) { font-size: 23px; letter-spacing: -.6px }
+.ae :where(h2) { font-size: 14px }
+.ae :where(h3) { font-size: 13px }
+.ae :where(small, p, .ae-muted) { font-size: 12px; color: var(--secondary); line-height: 1.5 }
+.ae :where(small) { display: block }
+.ae :where(button, strong, dd, small, p, span, h3, label) { overflow-wrap: anywhere }
+.ae .btn { min-height: 32px; white-space: normal }
+.ae .text-btn { min-height: 24px; font-size: 12px !important }
+.ae .live-notice { margin: 0 }
+.ae-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    box-shadow: var(--shadow);
+    min-width: 0;
+    overflow: hidden;
+}
+.ae-card > :where(div, fieldset, details, .ae-event) + :where(div, fieldset, details, .ae-event) {
+    border-top: 1px solid var(--border)
+}
+.ae-bar, .ae-row, .ae-inline, .ae-segment {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0
+}
+.ae-bar { justify-content: space-between; padding: 10px 15px }
+.ae-plain { padding: 0 }
+.ae-flex, .ae-inline > label { flex: 1; text-align: left; min-width: 0 }
+.ae-inline { align-items: flex-end }
+.ae-tint { background: var(--surface-alt) }
+.ae-tip { font-size: 12px; color: var(--accent) }
+.ae-pad, .ae-settings, .ae-search fieldset {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 10px;
+    padding: 14px 16px;
+    min-width: 0
+}
+.ae-search fieldset { margin: 0; border: 0; gap: 16px; padding: 18px }
+.ae-search fieldset + fieldset { border-top: 1px solid var(--border) }
+.ae-search legend { float: left; padding: 0 }
+.ae-kicker, .ae-search legend {
+    letter-spacing: .075em;
+    text-transform: uppercase;
+    color: var(--secondary);
+    font-size: 11px;
+    font-weight: 550
+}
+.ae-grid, .ae-columns, .ae-summary { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr) }
+.ae-grid { grid-template-columns: repeat(auto-fit, minmax(min(180px,100%),1fr)) }
+.ae-columns { align-items: start; gap: 15px }
+.ae-split { grid-template-columns: minmax(0, 1fr) minmax(304px, 34%) }
+.ae-split:has(.ae-wide) { grid-template-columns: minmax(0, 1fr) minmax(340px, 55%) }
+.ae-summary { grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr); gap: 0 }
+.ae-summary > .ae-tint { border-left: 1px solid var(--border) }
+.ae-settings { padding: 0; gap: 14px }
+.ae label { display: grid; min-width: 0; gap: 5px; font-size: 12px; font-weight: 550 }
+.ae label:has(input[type=checkbox]) { display: flex; font-weight: 450; align-items: center }
+.ae input[type=checkbox] { accent-color: var(--accent); margin: 0 }
+.ae :where(input:not([type=checkbox]), textarea, select) {
+    padding: 7px 10px;
+    font-size: 13px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 34px;
+    font-weight: 400;
+    color: var(--text)
+}
+.ae label :where(input:not([type=checkbox]), textarea, select) { width: 100% }
+.ae textarea { resize: vertical }
+.ae :where(input, select, textarea):disabled { color: var(--secondary); background: var(--surface-alt) }
+.ae-option, .ae-event {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    background: var(--surface);
+    padding: 12px;
+    width: 100%;
+    min-width: 0;
+    font-weight: 500
+}
+.ae-option { border-radius: 6px; border: 1px solid var(--border) }
+.ae-event { padding: 11px 14px; border-left: 3px solid transparent }
+.ae-event + .ae-event, .ae-event + .ae-pad, .ae-card div:has(> .ae-event) + div { border-top: 1px solid var(--border) }
+.ae-event time { color: var(--secondary); font: 12px var(--mono); font-variant-numeric: tabular-nums }
+.ae-event .ae-muted { padding-left: 6px }
+.ae-event strong { font-weight: 550 }
+.ae-event small { margin-top: 3px }
+.ae-compact { padding-block: 7px; font-size: 12px }
+.ae-option small, .ae-event small { font-weight: 400 }
+.ae :where(.ae-option, .ae-event):hover { background: var(--surface-alt) }
+.ae-option[aria-pressed=true], .ae-event[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent) }
+.ae :where(.ae-option, .ae-event, .ae-views button):focus-visible { outline-offset: -3px }
+.ae-glyph {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    flex: none
+}
+.ae-risk { background: var(--red-soft); color: var(--red) }
+.ae-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 7px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    width: fit-content
+}
+.ae-gap { background: var(--amber-soft); color: var(--amber) }
+.ae-views { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); gap: 0 18px; margin-top: -7px }
+.ae-views button {
+    color: var(--secondary);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 7px 0;
+    border-bottom: 2px solid transparent
+}
+.ae-views button:hover, .ae-views button[aria-pressed=true] { color: var(--accent); border-bottom-color: var(--accent) }
+.ae-views button[aria-pressed=true] { font-weight: 600 }
+.ae-segment { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px }
+.ae-segment .icon-btn { width: 32px; height: 26px }
+.ae-segment [aria-pressed=true] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px #1c283320 }
+.ae-day { padding: 5px 14px; font-size: 12px; font-weight: 500; color: var(--secondary); background: var(--surface-alt) }
+.ae-days { display: flex; gap: 4px; overflow-x: auto; padding: 5px }
+.ae-days button {
+    min-width: 46px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-radius: 4px;
+    display: grid;
+    padding: 5px;
+    font-size: 11px;
+    line-height: 1.25
+}
+.ae-days [aria-pressed=true] { background: var(--accent); color: var(--surface) }
+.ae-group summary { background: var(--surface-alt); padding: 12px 15px; cursor: pointer; font-size: 12px; font-weight: 550 }
+.ae-group .ae-event { padding-left: 28px }
+.ae-inspector { position: sticky; top: 9px; max-height: calc(96dvh / var(--scale, 1)); overflow-y: auto }
+.ae-inspector > .ae-bar { background: var(--surface); position: sticky; z-index: 1 }
+.ae-inspector > .ae-bar:first-child { top: 0 }
+.ae-inspector > .ae-bar:last-child { bottom: 0 }
+.ae-inspector dl { display: grid; align-items: baseline; grid-template-columns: auto minmax(0,1fr); gap: 6px 15px; margin: 0; font-size: 12px }
+.ae-inspector dt { color: var(--secondary) }
+.ae-inspector dd { margin: 0 }
+.ae-values { display: grid; grid-template-columns: 1fr auto 1fr; gap: 9px; font-size: 13px; white-space: pre-wrap }
+.ae-values span { color: var(--secondary) }
+.ae-values strong { font-weight: 550; color: var(--accent) }
+.ae-compare { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.ae-compare > div { display: grid; align-content: start; gap: 5px; min-width: 0 }
+.ae-compare > div + div { border-left: 1px solid var(--border); padding-left: 14px }
+.ae-compare strong { font-size: 15px; font-weight: 550; white-space: pre-wrap }
+.ae-report { padding: 12px; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-alt) }
+
+@container audit (max-width: 735px) {
+    .ae-split, .ae-summary, .ae-split:has(.ae-wide) { grid-template-columns: minmax(0, 1fr) }
+    .ae-inspector { position: static; max-height: none; grid-row: 1 }
+    .ae-summary > .ae-tint { border-top: 1px solid var(--border); border-left: 0 }
+    .ae-views { gap: 0 11px }
+}
+@container audit (max-width: 465px) {
+    .ae-pad, .ae-search fieldset, .ae-bar:not(.ae-plain) { padding: 10px }
+    .ae-event { align-items: flex-start; padding: 10px 7px; gap: 6px; flex-wrap: wrap }
+    .ae-event .ae-glyph { display: none }
+    .ae-event .ae-flex { flex-basis: 50% }
+    .ae-event .ae-muted { display: block; padding-left: 0 }
+    .ae-views button { font-size: 12px }
+}

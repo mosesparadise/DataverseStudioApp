@@ -27,7 +27,7 @@ function Assert-StudioRuntime([string] $Name, [string] $Folder) {
     $assembly = if ($electron) { 'Studio.Electron.Host' } else { "Studio.$Name" }
     $runtime = if ($electron) { Join-Path $Folder 'resources/sidecar' } else { $Folder }
     $required = @("$assembly.exe", "$assembly.dll", "$assembly.runtimeconfig.json", "$assembly.deps.json",
-        'coreclr.dll', 'Studio.Desktop.dll', 'Studio.Identity.dll', 'Studio.Dataverse.dll', 'Studio.Correlation.dll',
+        'coreclr.dll', 'Studio.Desktop.dll', 'Studio.Identity.dll', 'Studio.Dataverse.dll', 'Studio.Correlation.dll', 'Studio.Audit.dll',
         'Microsoft.Identity.Client.Broker.dll', 'msalruntime.dll', 'wwwroot/index.html')
     foreach ($file in $required) {
         $entry = Get-Item -LiteralPath (Join-Path $runtime $file)

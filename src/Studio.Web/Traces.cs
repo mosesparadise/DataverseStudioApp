@@ -17,6 +17,8 @@ internal sealed partial class StudioSessions
         Check(tab);
         Recheck(tab);
         if (tab.Active is not { } active || active.Handle != handle) throw StudioError.Changed();
+        if (!active.Verified.TraceAccess)
+            throw new StudioError(403, "trace_forbidden", "This account can administer audit policy only.");
         var grants = Effective(active.Verified.Environment, active.Application);
         if (classify && !grants.Classify || detail && !grants.Detail)
             throw new StudioError(403, "policy", "The customer policy does not allow this action.");

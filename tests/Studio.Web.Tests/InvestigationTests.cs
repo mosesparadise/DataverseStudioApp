@@ -397,6 +397,8 @@ public sealed partial class InvestigationTests : IDisposable
         public Guid User = Guid.NewGuid();
         public int Calls, WhoAmI, Probes, CaptureReads, Classifications, Details;
         public bool Forbidden;
+        public bool AllowAuditChannel;
+        public Action? OnAuditPage;
         public TaskCompletionSource? Pending;
         public Action? OnDetail;
 
@@ -448,7 +450,7 @@ public sealed partial class InvestigationTests : IDisposable
             var query = Uri.UnescapeDataString(uri.Query);
             if (path.Contains("RetrieveCurrentOrganization"))
             {
-                Assert.True(app);
+                Assert.True(app || AllowAuditChannel);
                 return Json(new { Detail = new {
                     OrganizationId = _organization, TenantId = Guest.TenantId, EnvironmentId, State = "Enabled",
                     UrlName = "sales", FriendlyName = "Sales", Endpoints = new {
@@ -474,6 +476,12 @@ public sealed partial class InvestigationTests : IDisposable
                 return Json(new { plugintracelogsetting = 2 });
             }
             if (Forbidden) return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            if (path.EndsWith("/audits") && AllowAuditChannel)
+            {
+                OnAuditPage?.Invoke();
+                return Json(new {value = new[] {new {auditid = Anchor, createdon = "1970-01-01T00:30:00Z",
+                    objecttypecode = "account", operation = 2, action = 2, organizationid = _organization}}});
+            }
             if (path.EndsWith("/plugintracelogs"))
             {
                 if (query.Contains("$top=1"))

@@ -52,6 +52,14 @@ else
 builder.Services.AddSingleton<StudioSessions>();
 builder.Services.AddHostedService(s => s.GetRequiredService<StudioSessions>());
 builder.Services.AddStudioAuth(settings);
+var auditEnabled = builder.Configuration.GetValue<bool>("Studio:Audit:Enabled");
+if (auditEnabled)
+{
+    builder.Services.AddSingleton<AuditStore>();
+    builder.Services.AddHostedService(s => s.GetRequiredService<AuditStore>());
+    builder.Services.AddSingleton<IAuditIdentity, AuditBearer>();
+    builder.Services.AddSingleton<ManagedAudit>();
+}
 var app = builder.Build();
 
 app.Use(async (context, next) =>
@@ -112,6 +120,7 @@ static string Scope(HttpContext c) => c.Request.Headers["X-Studio-Scope"].ToStri
 static object RedirectTo(SignInFlow flow) => new { redirect = "/api/v1/auth/challenge/" + flow.Ticket };
 
 api.MapApplicationAccess();
+if (auditEnabled) app.MapAudit(api);
 api.MapPost("/auth/login", (HttpContext c, StudioSessions s) => RedirectTo(s.Begin(Tab(c), null)));
 api.MapPost("/auth/logout", (HttpContext c, StudioSessions s) => { s.Logout(Tab(c), c); return Results.NoContent(); });
 api.MapPost("/environments/begin", (HttpContext c, StudioSessions s, BeginRequest request) =>

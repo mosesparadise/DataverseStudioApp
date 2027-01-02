@@ -21,6 +21,7 @@ internal sealed record Card(Guid Id, Guid TenantId, Guid OrganizationId, string 
     string Account, string? Capture, string? Scope, Capabilities? Capabilities, string Kind = "unknown",
     string Method = "microsoft", Guid? ClientId = null, Guid? CredentialId = null, Guid? CorrelationId = null)
 {
+    public bool TraceAccess { get; init; } = true;
     public static Card For(Guid id, DataverseEnvironment target, Identity account, string? capture = null,
         string? scope = null, Capabilities? capabilities = null) => new(id, target.TenantId, target.OrganizationId,
         target.Name, target.ResourceOrigin.GetLeftPart(UriPartial.Authority), account.Name, capture, scope, capabilities);

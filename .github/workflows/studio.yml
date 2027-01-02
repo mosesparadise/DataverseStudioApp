@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, feature/audit-explorer]
     tags: ['v*.*.*']
   workflow_dispatch:
   schedule:
@@ -53,6 +53,18 @@ jobs:
       - run: npm --prefix src/Studio.Client ci --no-audit
       - run: npm --prefix src/Studio.Client run build
       - run: npm --prefix src/Studio.Client test
+      - name: Verify Audit administration against the production client
+        if: runner.os == 'Windows'
+        working-directory: desktop/tests
+        shell: pwsh
+        run: |
+          npm.cmd audit --include=dev --audit-level=high
+          if ($LASTEXITCODE) { throw 'Browser dependency audit failed.' }
+          npm.cmd ci --ignore-scripts --no-audit
+          if ($LASTEXITCODE) { throw 'Browser test restore failed.' }
+          npx.cmd playwright install --only-shell chromium
+          if ($LASTEXITCODE) { throw 'Chromium restore failed.' }
+          node --test portal.test.mjs
       - name: Build the offline prototype
         run: node prototype/build.mjs
       - name: Check prototype matches its sources

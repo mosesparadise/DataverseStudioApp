@@ -138,8 +138,681 @@ async function mount(t, host = makeHost()) {
 
 const button = (root, name) => root.getByRole('button', {name, exact: typeof name === 'string'})
 
+function auditHost({trace = false, audit = true} = {}) {
+    const host = makeHost(), handle = host.handle
+    const session = handle({action: 'connect', body: {method: 'microsoft', live: true, remember: false}})
+    Object.assign(session.workspaces[0].capabilities, {trace, audit})
+    const initial = {searchId: id(99), events: [], more: false, checked: 0, unavailable: 0, pending: 0,
+        notice: null, detail: null, comparison: null, lifecycle: null, traces: null, records: null, report: null,
+        managed: null, shared: null, paused: false, coveredFrom: null, coveredTo: null,
+        privacy: false, settings: {hidden: [], visible: [], autoTrace: false, reveal: 'field'}, cases: []}
+    host.reply = () => initial
+    host.handle = request => {
+        if (request.action === 'session') return session
+        if (request.action !== 'audit') return handle(request)
+        assert.equal(request.body.scope, session.active)
+        host.calls.push(request)
+        return host.reply(request.body, initial)
+    }
+    return host
+}
+
+test('audit-only access opens Audit Explorer without requesting trace data or automatically reading audit history', async t => {
+    const {page, calls, errors} = await mount(t, auditHost())
+    await button(page, 'Trace Explorer').waitFor()
+    assert.equal(await button(page, 'Trace Explorer').isDisabled(), true)
+    await page.getByRole('heading', {name: 'Audit Explorer'}).waitFor()
+    await button(page, 'Search audit history').waitFor()
+    assert.deepEqual(calls.filter(c => c.action === 'audit').map(c => c.body.op), ['state'])
+    assert.equal(calls.some(c => ['search', 'open', 'detail'].includes(c.action)), false)
+    assert.deepEqual(errors, [])
+})
+
 const activate = (page, traceId) => page.evaluate(link => window.activateStudioLink(link),
     'dsv-wpf://trace/' + 'a'.repeat(64) + '/live/' + traceId)
+
+test('audit Back restores the inspector and seeks to the event after all pages arrive', async t => {
+    const host = investigation(), reply = host.reply
+    let searches = 0
+    host.reply = (req, initial) => {
+        const state = reply(req,initial)
+        if (req.op === 'start') searches++
+        if (req.op === 'start' && searches === 2) return {...state, detail:null, events:[], more:true}
+        if (req.op === 'next' || (req.op === 'inspect' && searches === 2)) {
+            const firstPage = Array.from({length:10}, (_, i) => ({...state.events[0],id:id(300+i),at:'2025-03-09T13:00:00Z'}))
+            return {...state, detail:req.op === 'inspect' ? state.detail : null, events:[...firstPage,...state.events], more:false}
+        }
+        return state
+    }
+    const {page,errors} = await mount(t, host)
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(page,'Transactions').click()
+    await button(page,'Search across records').click()
+    await button(page,'Back to search').click()
+    await page.getByRole('complementary', {name:'Event details'}).getByText('£25,000').waitFor()
+    await button(page,'Timeline').click()
+    await page.getByText('11–13 of 13 events').waitFor()
+    assert.deepEqual(errors,[])
+})
+
+test('audit grace only shows masked summaries until its deadline and allows rechecking', async t => {
+    const host = investigation({managed:{sharing:true}}), reply = host.reply
+    host.reply = (req, initial) => req.op === 'inspect' ?
+        {...reply(req,initial), paused:true, graceUntil:'2025-03-10T14:00:20Z'} : reply(req,initial)
+    const {page, errors} = await mount(t, host)
+    await page.clock.install({time: new Date('2025-03-10T14:00:00Z')})
+    await auditSearch(page)
+    await auditRow(page).click()
+    await page.getByText(/Masked summaries available until/).waitFor()
+    assert.equal(await button(page,'Pin event').count(), 0)
+    assert.equal((await page.content()).includes('£25,000'),false)
+    await page.clock.fastForward(21000)
+    await page.getByText(/Masked summaries available until/).waitFor({state:'detached'})
+    await button(page,'Recheck access').click()
+    await button(page, 'Search audit history').waitFor()
+    assert.deepEqual(errors, [])
+})
+
+test('audit shared archive remains readable on authorized open when a live source has disappeared', async t => {
+    const host = investigation({managed:{sharing:true,canShare:false}}), reply = host.reply
+    const shared = [{caseId:id(94),version:1,owner:false,created:'2025-03-09T15:00:00Z',auditIds:[],archive:true}]
+    host.reply = (req, initial) => {
+        const state = reply(req,initial)
+        if (req.op === 'shared') return {...state, shared}
+        if (req.op === 'openShared') return {...state, shared, unavailable:1, events:[], sharedEvidence:{
+            archive:true, annotation:'verified', snapshots:[{auditId:id(80),fields:['creditlimit']}]
+        }}
+        return state
+    }
+    const {page, errors} = await mount(t, host)
+    await button(page,'Pinned (0)').click()
+    await button(page,'Shared investigations').click()
+    await button(page,/Shared with you/).click()
+    await page.getByText('creditlimit',{exact:true}).waitFor()
+    await page.getByText(/Annotation · verified/).waitFor()
+    assert.deepEqual(errors,[])
+})
+
+test('audit search supports URL, explicit IDs, record lookup, bounded fields and deletion history', async t => {
+    const host = investigation(), reply = host.reply
+    host.reply = (req, initial) => req.op === 'find' ?
+        {...reply(req, initial), records: [{table:'account', id:id(81), name:'Masked record'}]} : reply(req, initial)
+    const {page, errors, calls} = await mount(t, host)
+    const url = origin + '/main.aspx?etn=account&id=' + id(81)
+    const scope = name => page.getByRole('textbox', {name})
+    const by = page.getByRole('combobox', {name:'Find by'})
+    async function search() {
+        await button(page, 'Search audit history').click()
+        await auditRow(page).waitFor()
+        return calls.filter(c => c.body.op === 'start').at(-1).body.query
+    }
+    await scope('Record URL').fill(url)
+    assert.equal((await search()).url, url)
+    await button(page,'Search').click()
+    await by.selectOption({label:'Table and record ID'})
+    await scope('Table logical name').fill('account')
+    await scope('Record ID').fill(id(81))
+    await page.getByRole('combobox', {name:'Date range'}).selectOption('30')
+    const q = await search()
+    assert.equal(q.recordId,id(81))
+    assert.equal(Date.parse(q.to) - Date.parse(q.from), 30 * 86400000)
+    await button(page,'Search').click()
+    await by.selectOption({label:'Record search'})
+    await scope('Record name').fill('query')
+    await button(page,'Find').click()
+    await page.getByRole('combobox',{name:'Record', exact:true}).selectOption(id(81))
+    assert.equal((await search()).recordId,id(81))
+    await button(page,'Search').click()
+    await button(page,'All records').click()
+    await page.getByRole('combobox', {name:'Date range'}).selectOption('7')
+    await scope('Changed field').fill('creditlimit')
+    await scope('Old or new value').fill('25000')
+    const field = await search()
+    assert.equal(field.table,'account')
+    assert.equal(field.field,'creditlimit')
+    assert.equal(field.value,'25000')
+    await button(page,'Search').click()
+    await button(page,'Deleted records').click()
+    await page.getByText(/The actor filter applies to the deletion/).waitFor()
+    await button(page,'Reset filters').click()
+    assert.equal((await search()).operation,3)
+    await button(page, /Delete · account/).click()
+    await button(page, /Inspect earlier matching change/).click()
+    await page.getByRole('complementary', {name: 'Event details'}).getByText(id(80)).waitFor()
+    assert.equal(calls.filter(c => c.body.op === 'inspect').at(-1).body.eventId,id(80))
+    assert.deepEqual(errors, [])
+})
+
+test('audit settings stay stronger in managed environments and receive-only roles cannot share or delete', async t => {
+    const host = investigation({managed:{sharing:true,canShare:false,canDelete:false}}), reply = host.reply
+    host.reply = (req, initial) => req.op === 'shared' ? {...reply(req,initial), shared:[{
+        caseId:id(92),version:1,owner:true,created:'2025-03-09T15:00:00Z',auditIds:[id(80)],archive:false
+    }]} : reply(req,initial)
+    const {page, errors} = await mount(t, host)
+    await button(page, 'Masking').click()
+    assert.equal(await page.getByLabel('Reviewed non-sensitive fields').isDisabled(), true)
+    await page.getByLabel('Always mask').fill('account.creditlimit')
+    await button(page,'Apply settings').click()
+    await button(page,'Pinned (0)').click()
+    await button(page,'Shared investigations').click()
+    await page.getByText(/Shared by you/).waitFor()
+    assert.equal(await button(page,'Review sharing').count(),0)
+    assert.equal(await button(page,'Delete shared copy').count(),0)
+    assert.deepEqual(errors, [])
+})
+
+test('audit access is independent and a trace suggestion opens only the selected execution', async t => {
+    const host = investigation({trace: true}), handle = host.handle
+    host.handle = req => {
+        if (req.action === 'open' && req.body.traceId) {
+            assert.deepEqual(req.body, {scope:id(11), traceId:child.id, classify:false})
+            host.calls.push(req)
+            return handle({...req, body: {scope:id(11), correlationId}})
+        }
+        return handle(req)
+    }
+    const {page, errors, calls} = await mount(t, host)
+    await button(page, 'Audit Explorer').click()
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(page, 'Find nearby traces').click()
+    await page.getByText(/Suggestions only/).waitFor()
+    await button(page, /Tests.CheckLine/).click()
+    await page.getByRole('region', {name: 'Selected execution details'}).waitFor()
+    assert.equal(calls.filter(c => c.action === 'open' && c.body.traceId === child.id).length, 1)
+    assert.equal(calls.some(c => c.action === 'detail'), false)
+    assert.deepEqual(errors, [])
+})
+
+test('audit managed policy heartbeat removes open details and notes on pause', async t => {
+    const host = investigation({managed: {sharing: true}}), reply = host.reply
+    host.reply = (req, initial) => req.op === 'heartbeat' ?
+        {...reply(req, initial), paused: true, notice: 'Policy service unavailable'} : reply(req, initial)
+    const {page, errors} = await mount(t, host)
+    await page.clock.install()
+    await button(page,'Audit Explorer').click()
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(page,'Pin event').click()
+    await button(page,'Pinned (1)').click()
+    await page.getByLabel('Private notes').fill('Private note')
+    await page.getByLabel('Recipient object ID').fill(id(98))
+    await button(page,'Review sharing').click()
+    await button(page.getByRole('dialog'),'Share').click()
+    const shared = host.calls.find(c => c.body.op === 'share')
+    assert.deepEqual(shared.body.eventIds,[id(80)])
+    assert.equal(JSON.stringify(shared).includes('Private note'),false)
+    await page.clock.fastForward(31000)
+    await page.getByText(/Policy service unavailable/).waitFor()
+    assert.equal(await page.locator('textarea').count(),0)
+    assert.equal(await page.getByText(/Actor 1/).count(),0)
+    assert.deepEqual(errors, [])
+})
+
+test('audit and trace denial leave environments available without auto reads', async t => {
+    const {page, calls, errors} = await mount(t, auditHost({audit:false}))
+    await page.getByRole('heading', {name:'Environments', exact:true}).waitFor()
+    assert.equal(await button(page, 'Trace Explorer').isDisabled(), true)
+    assert.equal(await button(page, 'Audit Explorer').count(), 0)
+    assert.equal(calls.some(c => ['search', 'audit', 'open', 'detail'].includes(c.action)), false)
+    assert.deepEqual(errors, [])
+})
+
+function investigation(options) {
+    const host = auditHost(options)
+    const row = {
+        id: id(80), at: '2025-03-09T12:00:00Z', table: 'account', recordId: id(81), actor: 'Actor 1',
+        operation: 'Update', action: 2, transactionId: id(82), fields: ['creditlimit', 'emailaddress1']
+    }
+    const rows = [row, {...row, id: id(83), table: 'contact', recordId: id(84), fields: []},
+        {...row, id: id(85), actor: 'Actor 2', operation: 'Delete', evidenceId: id(80), transactionId: null, fields: []}]
+    const change = {field: 'creditlimit', before: '£15,000', after: '£25,000', masked: false, canReveal: false}
+    const masked = {field: 'emailaddress1', before: 'Masked', after: 'Masked', masked: true, canReveal: true}
+    const detail = {eventId: row.id, changes: [change, masked], kind: 'Attribute',
+        related: [{table: 'contact', id: id(84), name: 'Recorded relationship · contact_customer_accounts'}]}
+    let state
+    host.reply = (req, initial) => {
+        const {op} = req
+        if (op === 'state') return state = {...initial, searchId: id(89), managed: options?.managed}
+        if (op === 'start') return state = {...state, searchId: id(90), events: rows, checked: 3, coveredTo: req.query.to}
+        if (op === 'inspect') return state = {...state, detail: {...detail, eventId: req.eventId}}
+        if (op === 'compare') return {...state, comparison: [{...change, left: change.before, right: change.after,
+            leftState: 'Recorded', rightState: req.mode === 'now' ? 'Observed' : 'Recorded', outcome: 'Changed'}]}
+        if (op === 'lifecycle') return {...state, lifecycle: [{...change, eventId: row.id, actor: row.actor,
+            at: row.at, note: 'Recorded change'}]}
+        if (op === 'privacy') return state = {...state, privacy: req.enabled, detail: null, cases: []}
+        if (op === 'preview') return {...state, report: 'Masked evidence report'}
+        if (op === 'save') return state = {...state, cases: [{name: req.name, notes: req.notes, id: id(91), eventIds: req.eventIds}]}
+        if (op === 'traces') return {...state, traces: [{id: child.id, name: child.typeName, at: row.at, reason: 'Possible match'}]}
+        if (op === 'transaction') return state = {...state, events: rows.slice(0, 2), checked: 2}
+        return state
+    }
+    return host
+}
+
+async function auditSearch(page) {
+    await button(page, 'All records').click()
+    await button(page, 'Search audit history').click()
+}
+const auditRow = page => button(page, /Update · account/).first()
+
+test('AE32-01 Changed only survives a pin and rechecked case with narrower evidence', async t => {
+    const host = investigation(), reply = host.reply
+    const changed = {field:'numberofemployees', left:'11', right:'33', leftState:'Recorded', rightState:'Recorded', outcome:'Changed'}
+    const other = {field:'description', left:'Masked', right:'Masked', leftState:'Masked', rightState:'Masked', outcome:'Unknown'}
+    const fields = [changed, other, {...other, field:'creationonly'}]
+    let pinned
+    host.reply = (req, initial) => {
+        const state = reply(req, initial)
+        if (req.op === 'compare') return {...state, comparison:fields}
+        if (req.op === 'pinComparison') pinned = {eventIds:[id(80)],mode:'events',fields,
+            recordedOnly:true,changedOnly:req.changedOnly,rechecked:false}
+        if (req.op === 'reopen') return {...state, pinnedComparison:{...pinned,rechecked:true,fields:[changed,other]}}
+        return {...state, pinnedComparison:pinned}
+    }
+    const {page, errors} = await mount(t,host)
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(page,'Snapshot Compare').click()
+    await page.getByLabel('Recorded only').check()
+    await page.getByLabel('Changed only').check()
+    await button(page,'Run comparison').click()
+    await page.getByText('Changed',{exact:true}).waitFor()
+    await button(page,'Pin comparison').click()
+    await button(page,'Pinned (1)').click()
+    assert.equal(pinned.changedOnly,true)
+    const group = page.locator('details').filter({hasText:'Snapshot comparison'})
+    assert.match(await group.locator('summary').innerText(),/1 of 3 fields shown.*Loaded history/i)
+    await page.getByLabel('Investigation name').fill('Scoped case')
+    await button(page,'Save investigation').click()
+    await button(page,'Saved (1)').click()
+    await button(page,/^Scoped case/).click()
+    await page.getByText(/Rechecked pins/i).first().waitFor()
+    assert.match(await group.locator('summary').innerText(),/1 of 2 fields shown.*Rechecked pins/i)
+    await group.locator('summary').click()
+    const details = await group.innerText()
+    for (const match of [/Changed only/i,/Recorded only/i,/numberofemployees/,/\b11\b/,/\b33\b/]) assert.match(details,match)
+    assert.doesNotMatch(details,/description|creationonly/)
+    assert.deepEqual(errors,[])
+})
+
+test('AE32-02 audit configuration shows the action, no fictitious record detail or trace lookup', async t => {
+    const host = investigation({trace:true}), reply = host.reply
+    host.reply = (req, initial) => {
+        const state = reply(req,initial)
+        if (!state.events.length) return state
+        return {...state, events:[{...state.events[0], operation:'Table auditing changed',
+            action:102,tableAuditChange:true,recordId:null,fields:[]}], detail:null}
+    }
+    const {page,errors} = await mount(t,host)
+    await button(page,'Audit Explorer').click()
+    await auditSearch(page)
+    await button(page,/Table auditing changed · account/).click()
+    const inspector = page.getByRole('complementary',{name:'Event details'})
+    await inspector.waitFor()
+    assert.match(await inspector.innerText(),/Table auditing changed \(102\)/)
+    assert.match(await inspector.innerText(),/No record fields changed/)
+    assert.equal(await button(inspector,'Find nearby traces').count(),0)
+    assert.equal(await button(inspector,'Compare').isDisabled(),true)
+    assert.deepEqual(errors,[])
+})
+
+test('AE32-03 review and edit keep exact UTC boundaries across a DST transition', async t => {
+    const host = investigation(), reply = host.reply
+    const saved = {name:'Precision case',id:id(97),eventIds:[id(80)]}
+    const query = {from:'2025-03-09T06:59:59.999Z',to:'2025-03-09T07:00:10.1234567Z',table:'account'}
+    host.reply = (req,initial) => ({...reply(req,initial),cases:[saved],
+        restoredQuery:req.op === 'reopen' ? query : undefined})
+    const {page,calls,errors} = await mount(t,host)
+    const queries = () => calls.filter(c => c.body?.op === 'start').map(c => c.body.query)
+    await button(page,'Pinned (0)').click()
+    await button(page,'Saved (1)').click()
+    await button(page,/^Precision case/).click()
+    await button(page,'Review saved search').click()
+    assert.equal(await page.getByLabel('From · UTC').inputValue(),'2025-03-09T06:59:59.999')
+    assert.equal(await page.getByLabel('Until · UTC').inputValue(),'2025-03-09T07:00:10.123')
+    await button(page,'Search audit history').click()
+    await auditRow(page).waitFor()
+    assert.equal(queries()[0].from,query.from)
+    assert.equal(queries()[0].to,query.to)
+    await button(page,'Search').click()
+    const start = page.getByLabel('From · UTC')
+    await start.fill('2025-03-09T07:00:11')
+    assert.equal(await button(page,'Search audit history').isDisabled(),true)
+    await start.fill('2025-03-02T07:00:09')
+    assert.equal(await button(page,'Search audit history').isDisabled(),true)
+    // The preserved four sub-millisecond digits put this just beyond the seven-day limit.
+    await start.fill('2025-03-02T07:00:10.123')
+    assert.equal(await button(page,'Search audit history').isDisabled(),true)
+    await start.fill('2025-03-02T07:00:10.124')
+    assert.equal(await button(page,'Search audit history').isEnabled(),true)
+    await start.fill('2025-03-09T07:00:00.125')
+    await button(page,'Search audit history').click()
+    await auditRow(page).waitFor()
+    assert.equal(queries()[1].from,'2025-03-09T07:00:00.125Z')
+    assert.equal(queries()[1].to,query.to)
+    assert.deepEqual(errors,[])
+})
+
+test('AE32-04 private transactions retain event counts without deriving record counts from withheld IDs', async t => {
+    const host = investigation(), reply = host.reply
+    host.reply = (req,initial) => {
+        const state = reply(req,initial)
+        return state.privacy ? {...state,events:state.events.map(r => ({...r,recordId:null,actor:'Unknown actor'}))} : state
+    }
+    const {page, errors} = await mount(t,host)
+    await auditSearch(page)
+    await button(page,'Transactions').click()
+    const group = page.locator('.ae-group summary')
+    assert.match(await group.innerText(),/2 events · 2 known records/)
+    await button(page,'Privacy mode').click()
+    await button(page,'Exit Privacy mode').waitFor()
+    await button(page,'Transactions').click()
+    assert.equal(await group.innerText(),'Transaction 1 · 2 events · Record count hidden')
+    await group.click()
+    assert.equal(await button(page,'Pin group').count(),0)
+    await button(page,'Search across records').click()
+    await auditRow(page).waitFor()
+    assert.deepEqual(errors,[])
+})
+
+test('AE32-05 privacy protects the desktop shell and accessible names through a delayed exit', async t => {
+    const host = investigation(), reply = host.reply, handle = host.handle
+    const exit = Promise.withResolvers()
+    host.handle = async req => {
+        const result = await handle(req)
+        if (req.action === 'session') {
+            result.workspaces[0].account = 'sensitive-user@local.invalid'
+            result.workspaces[0].url = 'https://private-environment.test'
+            result.workspaces.push({...result.workspaces[0],scope:id(99),name:'Second private org',account:'other@local.invalid'})
+        }
+        return result
+    }
+    host.reply = async (req, initial) => {
+        const state = reply(req,initial)
+        if (req.op === 'privacy' && !req.enabled) await exit.promise
+        return state
+    }
+    const {page, errors} = await mount(t,host)
+    const body = page.locator('body')
+    const labels = ['sensitive-user@local.invalid','Renderer test','Second private org','other@local.invalid','private-environment.test']
+    const hidden = async () => {
+        const rendered = (await body.innerHTML()) + (await body.ariaSnapshot()) + (await page.title())
+        for (const label of labels) assert.equal(rendered.includes(label),false,label)
+    }
+    await button(page,'Privacy mode').waitFor()
+    assert.match(await body.innerHTML(),/sensitive-user@local.invalid/)
+    await button(page,'Privacy mode').click()
+    await button(page,'Exit Privacy mode').waitFor()
+    await hidden()
+    await auditSearch(page)
+    await auditRow(page).waitFor()
+    await page.keyboard.press('Control+k')
+    await hidden()
+    assert.equal(await page.getByRole('dialog').count(),0)
+    assert.equal(await button(page,'Sign out').isEnabled(),true)
+    await button(page,'Exit Privacy mode').click()
+    await page.getByText(/Checking audit access/).waitFor()
+    await hidden()
+    exit.resolve()
+    await button(page,'Privacy mode').waitFor()
+    assert.match(await body.innerHTML(),/sensitive-user@local.invalid/)
+    assert.match(await body.innerHTML(),/Second private org/)
+    assert.deepEqual(errors,[])
+})
+
+test('AE32-05b a failed Privacy entry stays protected when a recheck returns a stale public projection', async t => {
+    const host = auditHost(), retry = Promise.withResolvers()
+    let attempts = 0
+    host.reply = async (req, initial) => {
+        if (req.op !== 'privacy' || !req.enabled) return initial
+        if (++attempts === 1) return {...initial, paused:true, notice:'Policy check paused.'}
+        if (attempts === 2) {
+            await retry.promise
+            return initial
+        }
+        return {...initial, privacy:true}
+    }
+    const {page, calls, errors} = await mount(t,host)
+    const body = page.locator('body')
+    const hidden = async () => assert.doesNotMatch(await body.innerHTML(), /Renderer test|Unit 11|https:\/\/studio\.test/)
+    await button(page,'Privacy mode').click()
+    await page.getByText(/Policy check paused/).waitFor()
+    await hidden()
+    await button(page,'Recheck access').click()
+    await page.getByText(/Checking audit access/).waitFor()
+    await hidden()
+    retry.resolve()
+    await page.getByText(/could not confirm Privacy mode/).waitFor()
+    await hidden()
+    await button(page,'Recheck access').click()
+    await button(page,'Exit Privacy mode').waitFor()
+    await hidden()
+    assert.deepEqual(calls.filter(c => c.action === 'audit').map(c => [c.body.op,c.body.enabled]),
+        [['state',undefined],['privacy',true],['privacy',true],['privacy',true]])
+    await button(page,'Exit Privacy mode').click()
+    await button(page,'Privacy mode').waitFor()
+    assert.match(await body.innerHTML(),/Renderer test/)
+    assert.deepEqual(errors,[])
+})
+
+test('audit views link selected evidence, isolate drafts, and require a masked preview before export', async t => {
+    const {page, calls, errors} = await mount(t, investigation())
+    await auditSearch(page)
+    await auditRow(page).click()
+    const inspector = page.getByRole('complementary', {name: 'Event details'})
+    await inspector.getByText('£25,000').waitFor()
+    const byOp = op => calls.filter(c => c.action === 'audit' && c.body.op === op).map(c => c.body)
+    const query = byOp('start')[0].query
+    assert.deepEqual(JSON.parse(JSON.stringify(query)), {from: '2025-03-09T14:00:00.000Z', to: '2025-03-10T14:00:00.000Z'})
+    await button(page, 'Transactions').click()
+    await page.getByText(/2 events · 2 known records/).waitFor()
+    assert.equal(await page.locator('.ae-group').count(), 1)
+    await button(page, 'Search across records').click()
+    await button(page, 'Back to search').click()
+    await inspector.getByText('£25,000').waitFor()
+    assert.equal(byOp('transaction')[0].eventId, id(80))
+    assert.deepEqual(byOp('start')[1].query, query)
+    await button(page, 'Related Records').click()
+    await page.getByText(/Recorded relationship · contact_customer_accounts/).waitFor()
+    await button(inspector, 'creditlimit').click()
+    await button(page, 'Follow field').click()
+    await page.getByText('Recorded change', {exact: true}).waitFor()
+    await button(page, 'Pin change').click()
+    await button(inspector, 'Compare').click()
+    for (const mode of ['events', 'dates', 'now']) {
+        await page.getByLabel('Comparison mode').selectOption(mode)
+        await button(page, 'Run comparison').click()
+        await page.getByText('Changed', {exact: true}).waitFor()
+    }
+    assert.deepEqual(byOp('compare').map(c => c.mode), ['events','dates','now'])
+    await button(page, 'Pin comparison').click()
+    await button(page, 'Pinned (1)').click()
+    assert.equal(byOp('pinComparison').length,1)
+    await page.getByLabel('Investigation name').fill('Review')
+    await page.getByLabel('Private notes').fill('Fixture note')
+    await button(page, 'Save investigation').click()
+    await button(page, 'Saved (1)').waitFor()
+    assert.equal(byOp('save')[0].notes,'Fixture note')
+    assert.deepEqual(byOp('save')[0].eventIds, [id(80)])
+    for (const profile of ['standard','technical']) {
+        await page.getByLabel('Report profile').selectOption(profile)
+        for (const format of ['PDF','Excel','CSV','JSON']) {
+            await page.getByRole('combobox', {name:'Format'}).selectOption(format)
+            await button(page, 'Preview report').click()
+            await page.getByText('Masked evidence report').waitFor()
+            assert.equal(JSON.stringify(byOp('preview')).includes('Fixture note'), false)
+            await button(page,'Save ' + format).click()
+            await page.getByRole('dialog').waitFor({state:'detached'})
+        }
+    }
+    assert.equal(byOp('export').length, 8)
+    assert.deepEqual(errors, [])
+})
+
+test('AE33 Reveal all requests the selected event once and keeps temporary values in the inspector', async t => {
+    const host = investigation(), reply = host.reply
+    const secret = 'private-fixture-text'
+    host.reply = (req, initial) => {
+        const data = reply(req, initial)
+        if (!data.detail) return data
+        const [numeric, masked] = data.detail.changes
+        const eligible = [masked, {...masked,field:'description'}]
+        const protectedField = {...masked,field:'securedfield',canReveal:false}
+        const approved = req.op === 'revealAll'
+        const changes = approved ? eligible.map(c => ({...c,masked:false,canReveal:false,
+            before:secret+'-old',after:secret+'-new'})) : eligible
+        return {...data,detail:{...data.detail,changes:[numeric,...changes,protectedField],revealedCount:approved ? 2 : 0}}
+    }
+    const {page,calls,errors} = await mount(t,host)
+    const inspector = page.getByRole('complementary',{name:'Event details'})
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(inspector,'Reveal all').waitFor()
+    assert.equal(await button(inspector,'Reveal').count(),2)
+    await button(inspector,'Reveal all').click()
+    await inspector.getByText(/2 fields temporarily revealed/).waitFor()
+    const requests = calls.filter(c => c.body?.op === 'revealAll')
+    assert.equal(requests.length,1)
+    assert.deepEqual(requests[0].body,{op:'revealAll',scope:requests[0].body.scope,searchId:id(90),eventId:id(80)})
+    assert.equal(await inspector.getByText(secret+'-old',{exact:true}).count(),2)
+    assert.equal(await inspector.getByText(secret+'-new',{exact:true}).count(),2)
+    assert.equal(await inspector.getByText('Masked',{exact:true}).count(),2)
+    await button(page,'Transactions').click()
+    assert.ok(!(await page.content()).includes(secret))
+    await button(page,'Timeline').click()
+    await button(inspector,'Reveal all').click()
+    await button(inspector,'Mask now').click()
+    await auditRow(page).waitFor()
+    assert.ok(!(await page.content()).includes(secret))
+    assert.ok(!JSON.stringify(calls).includes(secret))
+    assert.deepEqual(errors,[])
+})
+
+test('AE33 policy-blocked fields explain masking and cannot trigger either reveal action', async t => {
+    const host = investigation(), reply = host.reply
+    host.reply = (req, initial) => {
+        const data = reply(req, initial)
+        return {...data,settings:{...data.settings,reveal:'never'},detail:data.detail && {...data.detail,
+            changes:data.detail.changes.map(c => ({...c,canReveal:false}))}}
+    }
+    const {page,errors} = await mount(t,host)
+    await auditSearch(page)
+    await auditRow(page).click()
+    const inspector = page.getByRole('complementary',{name:'Event details'})
+    await inspector.getByText(/Never reveal/).waitFor()
+    assert.equal(await button(inspector,/^Reveal/).count(),0)
+    await button(page,'Privacy mode').click()
+    await button(page,'Exit Privacy mode').waitFor()
+    await auditRow(page).click()
+    await inspector.getByText('Masked',{exact:true}).first().waitFor()
+    assert.equal(await button(inspector,/^Reveal/).count(),0)
+    assert.equal(await inspector.getByText(/Never reveal/).count(),0)
+    assert.deepEqual(errors,[])
+})
+
+test('AE33 cancellation stays masked and an approval for another event never displays', async t => {
+    const host = investigation(), reply = host.reply
+    let cancel = true
+    host.reply = (req,initial) => {
+        const data = reply(req,initial)
+        if (req.op !== 'revealAll') return data
+        if (cancel) return {...data,notice:'Reveal cancelled. The values are still masked.'}
+        return {...data,detail:{...data.detail,eventId:id(83),revealedCount:1,changes:[
+            {field:'emailaddress1',before:'Masked',after:'wrong-event@test.invalid',masked:false,canReveal:false}]}}
+    }
+    const {page, errors} = await mount(t,host)
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(page,'Reveal all').click()
+    await page.getByText(/Reveal cancelled/).waitFor()
+    assert.equal(await page.getByText('Masked',{exact:true}).count(),2)
+    cancel = false
+    await button(page,'Reveal all').click()
+    await button(page,'Recheck access').waitFor()
+    assert.ok(!(await page.content()).includes('wrong-event@test.invalid'))
+    assert.deepEqual(errors,[])
+})
+
+test('AE33 Privacy mode interrupts a pending single-eligible-field Reveal all', async t => {
+    const host = investigation(), reply = host.reply
+    const release = Promise.withResolvers()
+    const requested = Promise.withResolvers()
+    host.reply = async (req,initial) => {
+        const data = reply(req,initial)
+        if (req.op !== 'revealAll') return data
+        requested.resolve()
+        await release.promise
+        return {...data,detail:{...data.detail,revealedCount:1,changes:[
+            {field:'emailaddress1',before:'Masked',after:'late-bulk@test.invalid',masked:false,canReveal:false}]}}
+    }
+    const {page, errors} = await mount(t,host)
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(page,'Reveal all').click()
+    await requested.promise
+    await button(page,'Privacy mode').click()
+    await button(page,'Exit Privacy mode').waitFor()
+    release.resolve()
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    assert.ok(!(await page.content()).includes('late-bulk@test.invalid'))
+    await auditRow(page).click()
+    await page.getByText('Masked',{exact:true}).first().waitFor()
+    assert.equal(await button(page,/^Reveal/).count(),0)
+    assert.deepEqual(errors,[])
+})
+
+test('audit Privacy mode clears originals and rejects a late approved reveal', async t => {
+    const host = investigation(), reply = host.reply
+    const release = Promise.withResolvers()
+    host.reply = async (req, initial) => {
+        const data = reply(req, initial)
+        if (req.op !== 'reveal') return data
+        await release.promise
+        return {...data, detail: {...data.detail, changes: [{field:'emailaddress1', before:'Masked', after:'private@test.invalid'}]}}
+    }
+    const {page, errors} = await mount(t, host)
+    await auditSearch(page)
+    await auditRow(page).click()
+    await button(page,'Reveal').click()
+    await button(page,'Privacy mode').click()
+    await button(page,'Exit Privacy mode').waitFor()
+    release.resolve()
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const html = await page.content()
+    for (const val of ['private@test.invalid','£15,000','£25,000',id(80),id(81),'Actor 1'])
+        assert.equal(html.includes(val), false, val)
+    assert.deepEqual(errors, [])
+})
+
+test('audit progress shows coverage gaps across paused and resumed pages and ignores a cancelled page', async t => {
+    const host = investigation(), reply = host.reply
+    const pending = Promise.withResolvers(), release = Promise.withResolvers()
+    host.reply = async (req, initial) => {
+        const state = reply(req, initial)
+        if (req.op === 'start') return {...state, checked: 600, pending: 380, unavailable: 20, more: true}
+        if (req.op === 'next') {
+            pending.resolve()
+            await release.promise
+            return {...state, events: [], checked: 1000}
+        }
+        if (req.op === 'cancel') return {...state, checked: 600, pending: 380, unavailable: 20, more: false}
+        return state
+    }
+    const {page, errors} = await mount(t, host)
+    await auditSearch(page)
+    await button(page,'Pause').click()
+    await page.getByText(/3 matches so far · 600 checked · 20 unavailable · 380 pending/).waitFor()
+    await button(page,'Resume').click()
+    await pending.promise
+    await button(page,'Cancel search').click()
+    await page.getByText('Search cancelled',{exact:true}).waitFor()
+    release.resolve()
+    await auditRow(page).click()
+    await page.getByText('£25,000').waitFor()
+    assert.deepEqual(errors, [])
+})
 
 test('an activation during identity change cannot keep the former unmasked account on screen', async t => {
     const host = makeHost({unmasked: true}), handle = host.handle

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feature/live-desktop-hosts]
+    branches: [main, feature/live-desktop-hosts, feature/audit-explorer]
     tags: ['v*.*.*']
   workflow_dispatch:
   schedule:

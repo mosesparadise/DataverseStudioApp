@@ -28,7 +28,7 @@ foreach ($name in 'Wpf','Avalonia','Electron') {
 $publish = Join-Path $root 'Wpf'
 [void][IO.Directory]::CreateDirectory($publish)
 foreach ($name in 'microsoft.json','display.json','environments.bin','OAuth-test.txt','environment-url.txt',
-                   'public-client-id.txt','secret.pfx','trace.log','unexpected.txt') {
+                   'public-client-id.txt','secret.pfx','trace.log','unexpected.txt','evidence.xlsx','case.bin','report.pdf.partial') {
     $file = Join-Path $publish $name
     [IO.File]::WriteAllText($file, 'synthetic')
     Assert-StudioFailure { Get-StudioArchiveFiles 'Wpf' $publish } $name

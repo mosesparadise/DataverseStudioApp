@@ -16,7 +16,8 @@ $blocked = @(
     '(^|/)(\.env.*|\.npmrc|appsettings\..+\.json|secrets\.json|credentials\.json|key-[\da-f-]+\.xml)$'
     '^.+/appsettings\.json$'
     '\.(pfx|p12|pem|key|cards|db|sqlite3?)(-wal|-shm|-journal|\.tmp)?$'
-    '(^|/)(.*\.Tests\.dll|.*\.test\.mjs|.*fixture.*|application-flow\.js|Dataverse-Studio.*\.html)$'
+    '(^|/)(.*\.Tests\.dll|.*\.test\.mjs|.*fixture.*|application-flow\.js|audit-admin-flow\.js|Dataverse-Studio.*\.html)$'
+    '(^|/)([\da-f]{64}\.bin.*|.*\.partial|audit\.db.*)$'
 ) -join '|'
 foreach ($item in Get-ChildItem -LiteralPath $root -Force -Recurse) {
     $relative = [IO.Path]::GetRelativePath($root, $item.FullName).Replace('\', '/')
@@ -24,7 +25,7 @@ foreach ($item in Get-ChildItem -LiteralPath $root -Force -Recurse) {
 }
 
 foreach ($file in @('Studio.Web.dll', 'Studio.Web.deps.json', 'Studio.Web.runtimeconfig.json',
-                    'Studio.Dataverse.dll', 'Studio.Correlation.dll', 'appsettings.json',
+                    'Studio.Dataverse.dll', 'Studio.Correlation.dll', 'Studio.Audit.dll', 'appsettings.json',
                     'docs/Live-Setup.md', 'wwwroot/index.html', 'wwwroot/studio.svg')) {
     Assert-PublishedFile $file
 }

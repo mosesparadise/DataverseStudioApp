@@ -127,7 +127,9 @@ internal sealed class NativeSession : ApplicationContext
                 if (line.Length > 20480) throw new InvalidDataException();
                 using var request = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = 8 });
                 var action = request.RootElement.GetProperty("action").GetString();
-                if (action == "connect" && !host.Automated && connecting is null)
+                var prompt = action == "audit" && request.RootElement.GetProperty("body")
+                    .TryGetProperty("op",out var op) && op.GetString() is "reveal" or "export";
+                if ((action == "connect" || prompt) && !host.Automated && connecting is null)
                 {
                     connecting = request.RootElement.GetProperty("id").GetInt32();
                     if (!viewer.TryShow(owner))

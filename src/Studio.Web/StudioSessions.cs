@@ -6,7 +6,7 @@ namespace Studio.Web;
 internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCards cards,
     DataverseClient dataverse, IConfiguration config, StudioSettings settings,
     ApplicationStore? applications = null, IApplicationTokens? tokens = null,
-    IHostEnvironment? host = null, DisabledApplicationCleanup? cleanup = null) : BackgroundService
+    IHostEnvironment? host = null, DisabledApplicationCleanup? cleanup = null, AuditStore? audits = null) : BackgroundService
 {
     public const string Cookie = "__Host-studio";
     private readonly Lock gate = new();
@@ -160,6 +160,7 @@ internal sealed partial class StudioSessions(TimeProvider clock, EnvironmentCard
             return new
             {
                 configured = settings.Configured,
+                auditEnabled = config.GetValue<bool>("Studio:Audit:Enabled"),
                 authenticated = owner != null,
                 expiresInMs = Math.Max(0L, (long)(browser.Expires - Now).TotalMilliseconds),
                 csrf = browser.Csrf,

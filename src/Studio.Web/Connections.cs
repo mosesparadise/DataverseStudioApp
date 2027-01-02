@@ -4,6 +4,23 @@ namespace Studio.Web;
 
 internal sealed partial class StudioSessions
 {
+    private async Task<VerifiedEnvironment> VerifyBrowserAsync(DataverseEnvironment target, Identity actor,
+        string token, CancellationToken ct)
+    {
+        try
+        {
+            return await dataverse.VerifyAsync(target, token, config.GetValue<bool>($"Studio:Capture:{target.TenantId:D}"), ct);
+        }
+        catch (DataverseException ex) when (ex.StatusCode == 403 && audits != null)
+        {
+            // A delegated policy manager needs no trace or audit data rights to administer masking.
+            var scope = await CheckAuditCallerAsync(target, null, token, ct);
+            var admin = await dataverse.IsAdministratorAsync(scope, token, ct);
+            audits.Administer(target, actor, admin, new("describe", 0, Guid.Empty));
+            return scope with { TraceAccess = false };
+        }
+    }
+
     public async Task DiscoverAsync(SignInFlow flow, IDelegation delegation, CancellationToken ct)
     {
         lock (gate)
@@ -46,7 +63,7 @@ internal sealed partial class StudioSessions
             flow.Verification = attempt;
         }
         var token = await delegation.AccessAsync(target.ResourceOrigin, ct);
-        var verified = await dataverse.VerifyAsync(target, token, config.GetValue<bool>($"Studio:Capture:{target.TenantId:D}"), ct);
+        var verified = await VerifyBrowserAsync(target, delegation.Account, token, ct);
         lock (gate)
         {
             Check(flow);
@@ -57,7 +74,7 @@ internal sealed partial class StudioSessions
             if (prior != null && !prior.Matches(target) || flow.Pinned != null && prior?.Revision != flow.Pinned.Revision)
                 throw StudioError.Changed();
             flow.Receipt = new(Guid.NewGuid(), verified, prior, Now.AddMinutes(2));
-            return Card.For(flow.Receipt.Id, target, delegation.Account, verified.Capture);
+            return Card.For(flow.Receipt.Id, target, delegation.Account, verified.Capture) with { TraceAccess = verified.TraceAccess };
         }
     }
 
@@ -83,7 +100,7 @@ internal sealed partial class StudioSessions
         }
         var target = receipt.Verified.Environment;
         var token = await delegation.AccessAsync(target.ResourceOrigin, ct);
-        var verified = await dataverse.VerifyAsync(target, token, config.GetValue<bool>($"Studio:Capture:{target.TenantId:D}"), ct);
+        var verified = await VerifyBrowserAsync(target, delegation.Account, token, ct);
         lock (gate)
         {
             Check(flow);

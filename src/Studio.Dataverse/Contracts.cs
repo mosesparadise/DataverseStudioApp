@@ -6,7 +6,10 @@ namespace Studio.Dataverse;
 public sealed record DataverseEnvironment(
     Guid TenantId, Guid OrganizationId, string? EnvironmentId, string Name, Uri ResourceOrigin, Uri ApiOrigin);
 
-public sealed record VerifiedEnvironment(DataverseEnvironment Environment, Guid UserId, string Capture);
+public sealed record VerifiedEnvironment(DataverseEnvironment Environment, Guid UserId, string Capture)
+{
+    public bool TraceAccess { get; init; } = true;
+}
 
 public sealed record TraceQuery(
     DateTimeOffset? From = null,

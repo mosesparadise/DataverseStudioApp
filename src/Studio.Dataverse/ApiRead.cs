@@ -10,7 +10,7 @@ internal sealed class ApiRead(HttpClient http, string token, int byteLimit, Canc
     internal const int TextBudget = 2 * 1024 * 1024;
     private int remaining = byteLimit;
 
-    public async Task<JsonDocument> GetAsync(Uri uri, int? pageSize = null)
+    public async Task<JsonDocument> GetAsync(Uri uri, int? pageSize = null, bool includeFieldAnnotations = false)
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -23,6 +23,8 @@ internal sealed class ApiRead(HttpClient http, string token, int byteLimit, Canc
                 request.Headers.Add("OData-MaxVersion", "4.0");
                 request.Headers.Add("OData-Version", "4.0");
                 if (pageSize != null) request.Headers.Add("Prefer", $"odata.maxpagesize={pageSize}");
+                if (includeFieldAnnotations)
+                    request.Headers.Add("Prefer", "odata.include-annotations=\"OData.Community.Display.V1.FormattedValue,Microsoft.Dynamics.CRM.lookuplogicalname\"");
 
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (response.RequestMessage?.RequestUri is Uri final && final != uri)

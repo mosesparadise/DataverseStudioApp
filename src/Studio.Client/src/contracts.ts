@@ -20,12 +20,14 @@ export type Change = Partial<Grant> & {
 };
 type Capabilities = {classify: boolean; detail: boolean};
 export type Card = Target & {
+    traceAccess?: boolean;
     id: string; kind: string; account?: string | null; capture?: string | null;
     method?: Method; clientId?: string | null; credentialId?: string | null;
     capabilities?: Capabilities | null; correlationId?: string | null
 };
 export type Workspace = Card & { scope: string; capabilities: Capabilities };
 export type Session = {
+    auditEnabled?: boolean;
     configured: boolean; authenticated: boolean; csrf: string; expiresInMs?: number;
     owner?: Owner | null;
     applications?: Applications | null;
@@ -71,6 +73,7 @@ export type TraceApi = <T>(path: 'search' | 'open' | 'detail', body: object, sig
 export type Intent = 'open' | 'reconnect' | 'switch';
 export type Page =
     'Overview'
+    | 'Audit administration'
     | 'Trace Explorer'
     | 'Analytics'
     | 'Compare'

@@ -6,6 +6,7 @@ import {sessionClock, sessionExpiry} from './sessionExpiry';
 import {Shell, Welcome} from './Shell';
 import {EnvironmentDialog, Environments, type AccessFlow, type Action, type Flow, type Manage} from './Environments';
 import {AccessDialog, type AdminApi} from './AccessDialog';
+import {AuditAdministration} from './AuditAdministration';
 import {reopenId, sameTarget} from './applications';
 import {Btn, Empty} from './Controls';
 import {Workspace} from './Workspace';
@@ -64,7 +65,7 @@ function App({tab}: { tab: string }) {
                 else if (active && next.pending) start({reopen: reopenId(active, active), awaitingReview: true});
                 else start(undefined);
                 if (!active && scope.current && !problem) problem = 'This tab’s access ended. Reconnect or choose an account explicitly.';
-                go(next.active ? 'Trace Explorer' : 'Environments');
+                go(next.active ? next.active.traceAccess === false ? 'Audit administration' : 'Trace Explorer' : 'Environments');
                 scope.current = next.active?.scope;
                 dialog(undefined);
             } else if (!next.pending) start(previous => previous?.awaitingReview ? {reopen: previous.reopen} : previous);
@@ -203,9 +204,11 @@ function App({tab}: { tab: string }) {
                 <AccessDialog {...state} s={s} flow={flow} close={cancel} admin={admin}/> :
                 flow && <EnvironmentDialog key="setup" {...state} s={s} flow={flow} close={cancel}/>}
         {page === 'Environments' &&
-            <Environments {...state} s={s} manage={manage} explore={() => go('Trace Explorer')}
+            <Environments {...state} s={s} manage={manage} explore={() => go(s.active?.traceAccess === false ? 'Audit administration' : 'Trace Explorer')}
                 administer={target => {fail(''); dialog({intent: 'manage', target})}}/>}
-        {s.active && !switched?.awaitingReview &&
+        {page === 'Audit administration' && s.auditEnabled && s.active?.method === 'microsoft' && !s.pending && !flow &&
+            <AuditAdministration key={s.active.scope} tab={tab} active={s.active} csrf={s.csrf}/>}
+        {s.active && s.active.traceAccess !== false && !switched?.awaitingReview &&
             <Workspace key={[s.active.scope, s.active.capabilities.classify, s.active.capabilities.detail].join(':')}
                        active={s.active} page={page} go={go} api={api} reopen={switched?.reopen}
                        autoLoad={!s.pending && !error && (!switched || Boolean(switched.reopen))}/>}

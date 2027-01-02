@@ -43,14 +43,36 @@ public sealed partial class DataverseClient(HttpClient http)
 
     public Task<VerifiedEnvironment> VerifyAsync(
         DataverseEnvironment environment, string token, bool enrich, CancellationToken ct) =>
+        VerifyAsync(environment, token, enrich, allowAuditOnly: false, ct);
+
+    public Task<VerifiedEnvironment> VerifyDesktopAsync(
+        DataverseEnvironment environment, string token, bool enrich, CancellationToken ct) =>
+        VerifyAsync(environment, token, enrich, allowAuditOnly: true, ct);
+
+    private Task<VerifiedEnvironment> VerifyAsync(
+        DataverseEnvironment environment, string token, bool enrich, bool allowAuditOnly, CancellationToken ct) =>
         RunAsync(token, async read =>
         {
             Validate(environment);
             var user = await WhoAmIAsync(read, environment);
             var probe = new Uri(environment.ApiOrigin, Api + "plugintracelogs?$select=plugintracelogid,organizationid&$top=1");
-            using var data = await read.GetAsync(probe);
-            foreach (var row in ApiRead.Values(data.RootElement))
-                VerifyOrganization(row, environment.OrganizationId);
+            try
+            {
+                using var data = await read.GetAsync(probe);
+                foreach (var row in ApiRead.Values(data.RootElement))
+                    VerifyOrganization(row, environment.OrganizationId);
+            }
+            catch (DataverseException ex) when (allowAuditOnly && ex.StatusCode == 403)
+            {
+                var auditProbe = new Uri(environment.ApiOrigin, Api + "audits?$select=auditid&$top=1");
+                using var data = await read.GetAsync(auditProbe);
+                foreach (var row in ApiRead.Values(data.RootElement))
+                {
+                    VerifyOrganization(row, environment.OrganizationId);
+                    if (Id(row, "auditid") is null) throw new DataverseException("invalid_response", 502);
+                }
+                return new VerifiedEnvironment(environment, user, "unknown") { TraceAccess = false };
+            }
 
             var capture = "unknown";
             if (enrich)
